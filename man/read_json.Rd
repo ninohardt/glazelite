@@ -8,7 +8,8 @@ read_json(
   path,
   simplifyVector = FALSE,
   simplifyDataFrame = simplifyVector,
-  simplifyMatrix = simplifyVector
+  simplifyMatrix = simplifyVector,
+  nestedDataFrame = TRUE
 )
 }
 \arguments{
@@ -22,6 +23,11 @@ effect unless \code{simplifyVector} is also \code{TRUE}.}
 \item{simplifyMatrix}{Simplify regular arrays of arrays to matrices and
 higher-dimensional arrays. Has no effect unless \code{simplifyVector} is also
 \code{TRUE}.}
+
+\item{nestedDataFrame}{In a data frame, whether a field that holds objects
+becomes a data frame column, as in jsonlite, or, if \code{FALSE}, a list
+column of named lists. Has no effect unless \code{simplifyDataFrame} is in
+effect. jsonlite has no such argument.}
 }
 \value{
 An R object: a named list for a JSON object; a list, atomic vector,

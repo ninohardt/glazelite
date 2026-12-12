@@ -441,10 +441,12 @@ class raw_vec {
 // Glaze's fast_float, UTF-8 validation, and Unicode escape primitives.
 class direct_parser {
  public:
-  direct_parser(bool simplify_vector, bool simplify_data_frame, bool simplify_matrix)
+  direct_parser(bool simplify_vector, bool simplify_data_frame, bool simplify_matrix,
+                bool nested_data_frame)
       : vector_(simplify_vector),
         frame_(simplify_vector && simplify_data_frame),
-        matrix_(simplify_vector && simplify_matrix) {
+        matrix_(simplify_vector && simplify_matrix),
+        nested_frame_(nested_data_frame) {
     // After the members that protect something, and released before them.
     PROTECT_WITH_INDEX(memo_vals_ = R_NilValue, &memo_idx_);
   }
@@ -603,6 +605,9 @@ class direct_parser {
   bool vector_;
   bool frame_;
   bool matrix_;
+  // Whether a field of objects becomes a data frame column. If not, it is a
+  // list column with one named list per record.
+  bool nested_frame_;
   const char* it_ = nullptr;
   const char* end_ = nullptr;
   size_t ticks_ = 0;
@@ -1938,7 +1943,7 @@ class direct_parser {
                                         unsigned rec_depth) {
     if (c.k == col_kind::all_null) {
       c.last_row = -1;
-      if (*it_ == '{') {
+      if (*it_ == '{' && nested_frame_) {
         if (!c.sub) c.sub = df.add_child();
         c.k = col_kind::frame;
       } else {
@@ -2997,12 +3002,14 @@ SEXP json_string(const std::string& s) {
 }  // namespace
 
 extern "C" SEXP glazelite_from_json(SEXP txt, SEXP simplify_vector,
-                                    SEXP simplify_data_frame, SEXP simplify_matrix) {
+                                    SEXP simplify_data_frame, SEXP simplify_matrix,
+                                    SEXP nested_data_frame) {
   return glazelite::guarded([&]() -> SEXP {
     const std::string_view input = json_view(txt);
     direct_parser parser(flag(simplify_vector, "simplifyVector"),
                          flag(simplify_data_frame, "simplifyDataFrame"),
-                         flag(simplify_matrix, "simplifyMatrix"));
+                         flag(simplify_matrix, "simplifyMatrix"),
+                         flag(nested_data_frame, "nestedDataFrame"));
     return parser.parse_document(input.data(), input.size());
   });
 }
@@ -3011,35 +3018,41 @@ extern "C" SEXP glazelite_from_json(SEXP txt, SEXP simplify_vector,
 // they were the elements of one JSON array. Blank lines are skipped. Returns
 // NULL when there is no record.
 extern "C" SEXP glazelite_from_ndjson(SEXP lines, SEXP simplify_vector,
-                                      SEXP simplify_data_frame, SEXP simplify_matrix) {
+                                      SEXP simplify_data_frame, SEXP simplify_matrix,
+                                      SEXP nested_data_frame) {
   return glazelite::guarded([&]() -> SEXP {
     if (TYPEOF(lines) != STRSXP)
       throw std::runtime_error("lines must be a character vector");
     direct_parser parser(flag(simplify_vector, "simplifyVector"),
                          flag(simplify_data_frame, "simplifyDataFrame"),
-                         flag(simplify_matrix, "simplifyMatrix"));
+                         flag(simplify_matrix, "simplifyMatrix"),
+                         flag(nested_data_frame, "nestedDataFrame"));
     return parser.parse_ndjson(lines);
   });
 }
 
 extern "C" SEXP glazelite_read_json(SEXP path, SEXP simplify_vector,
-                                    SEXP simplify_data_frame, SEXP simplify_matrix) {
+                                    SEXP simplify_data_frame, SEXP simplify_matrix,
+                                    SEXP nested_data_frame) {
   return glazelite::guarded([&]() -> SEXP {
     const bool sv = flag(simplify_vector, "simplifyVector");
     const bool sdf = flag(simplify_data_frame, "simplifyDataFrame");
     const bool sm = flag(simplify_matrix, "simplifyMatrix");
+    const bool ndf = flag(nested_data_frame, "nestedDataFrame");
     const std::string content = read_file_bytes(path);
-    direct_parser parser(sv, sdf, sm);
+    direct_parser parser(sv, sdf, sm, ndf);
     return parser.parse_document(content.data(), content.size());
   });
 }
 
 extern "C" SEXP glazelite_read_ndjson(SEXP path, SEXP simplify_vector,
-                                      SEXP simplify_data_frame, SEXP simplify_matrix) {
+                                      SEXP simplify_data_frame, SEXP simplify_matrix,
+                                      SEXP nested_data_frame) {
   return glazelite::guarded([&]() -> SEXP {
     const bool sv = flag(simplify_vector, "simplifyVector");
     const bool sdf = flag(simplify_data_frame, "simplifyDataFrame");
     const bool sm = flag(simplify_matrix, "simplifyMatrix");
+    const bool ndf = flag(nested_data_frame, "nestedDataFrame");
     bool compressed = false;
     std::string content = read_file_bytes(path, true, &compressed);
     if (compressed) {
@@ -3051,7 +3064,7 @@ extern "C" SEXP glazelite_read_ndjson(SEXP path, SEXP simplify_vector,
       UNPROTECT(2);
       return marker;
     }
-    direct_parser parser(sv, sdf, sm);
+    direct_parser parser(sv, sdf, sm, ndf);
     return parser.parse_ndjson_buffer(content);
   });
 }

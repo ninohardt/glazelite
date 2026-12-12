@@ -418,6 +418,14 @@ validate <- function(txt) {
 #' empty array is an empty vector or data frame of that kind. Arrays of
 #' objects in which a field holds scalars of different types stay lists of
 #' records.
+#'
+#' A data frame column has one column for every key that occurs in the
+#' field's objects. That suits objects with the same few keys in every
+#' record. Where the keys are data, such as an object that maps identifiers
+#' to values, there is a column for every identifier, mostly filled with
+#' `NA`, and the result can be many times larger than the JSON text. Use
+#' `nestedDataFrame = FALSE` for such input: a field that holds objects is
+#' then a list column with one named list per record.
 #' @param txt A length-one JSON string. If it names an existing file, that
 #'   file is read with [read_json()].
 #' @param simplifyVector Simplify arrays of scalar values to atomic vectors.
@@ -426,6 +434,10 @@ validate <- function(txt) {
 #' @param simplifyMatrix Simplify regular arrays of arrays to matrices and
 #'   higher-dimensional arrays. Has no effect unless `simplifyVector` is also
 #'   `TRUE`.
+#' @param nestedDataFrame In a data frame, whether a field that holds objects
+#'   becomes a data frame column, as in jsonlite, or, if `FALSE`, a list
+#'   column of named lists. Has no effect unless `simplifyDataFrame` is in
+#'   effect. jsonlite has no such argument.
 #' @return An R object: a named list for a JSON object; a list, atomic vector,
 #'   matrix, array or data frame for a JSON array; a length-one vector for a
 #'   JSON scalar; and `NULL` for JSON `null`.
@@ -439,17 +451,24 @@ validate <- function(txt) {
 #' str(fromJSON('[{"id": 1, "tags": ["a", "b"], "at": {"x": 0.5, "y": 2}},
 #'               {"id": 2, "tags": [], "at": {"x": 1.5}}]'))
 #' fromJSON('[{"id": 1}, {"id": 2}]', simplifyDataFrame = FALSE)
+#'
+#' # Objects whose keys are data: one column per key, or one list per record
+#' by_name <- '[{"id": 1, "score": {"ann": 3}}, {"id": 2, "score": {"bob": 5}}]'
+#' fromJSON(by_name)$score
+#' fromJSON(by_name, nestedDataFrame = FALSE)$score
 #' @export
 fromJSON <- function(txt, simplifyVector = TRUE,
                      simplifyDataFrame = simplifyVector,
-                     simplifyMatrix = simplifyVector) {
+                     simplifyMatrix = simplifyVector,
+                     nestedDataFrame = TRUE) {
   if (!is.character(txt) || length(txt) != 1L || is.na(txt))
     stop("txt must be one JSON string")
   if (file.exists(txt)) {
-    return(read_json(txt, simplifyVector, simplifyDataFrame, simplifyMatrix))
+    return(read_json(txt, simplifyVector, simplifyDataFrame, simplifyMatrix,
+                     nestedDataFrame))
   }
   .Call(glazelite_from_json, txt, simplifyVector, simplifyDataFrame,
-        simplifyMatrix)
+        simplifyMatrix, nestedDataFrame)
 }
 
 #' Parse a JSON file with Glaze
@@ -475,10 +494,11 @@ fromJSON <- function(txt, simplifyVector = TRUE,
 #' @export
 read_json <- function(path, simplifyVector = FALSE,
                       simplifyDataFrame = simplifyVector,
-                      simplifyMatrix = simplifyVector) {
+                      simplifyMatrix = simplifyVector,
+                      nestedDataFrame = TRUE) {
   path <- .check_path(path)
   .Call(glazelite_read_json, path, simplifyVector, simplifyDataFrame,
-        simplifyMatrix)
+        simplifyMatrix, nestedDataFrame)
 }
 
 #' Read newline-delimited JSON in pages
@@ -518,14 +538,15 @@ read_json <- function(path, simplifyVector = FALSE,
 stream_in <- function(con, handler = NULL, pagesize = 500L, verbose = FALSE,
                       simplifyVector = TRUE,
                       simplifyDataFrame = simplifyVector,
-                      simplifyMatrix = simplifyVector) {
+                      simplifyMatrix = simplifyVector,
+                      nestedDataFrame = TRUE) {
   .require_backend()
   pagesize <- .check_pagesize(pagesize)
   if (is.character(con)) {
     path <- .check_path(con)
     if (is.null(handler)) {
       records <- .Call(glazelite_read_ndjson, path, simplifyVector,
-                       simplifyDataFrame, simplifyMatrix)
+                       simplifyDataFrame, simplifyMatrix, nestedDataFrame)
       if (!inherits(records, "glazelite_compressed_file")) {
         return(if (is.null(records)) data.frame() else records)
       }
@@ -545,14 +566,15 @@ stream_in <- function(con, handler = NULL, pagesize = 500L, verbose = FALSE,
   if (is.null(handler)) {
     # Simplification needs all records at once, so parse them together.
     records <- .Call(glazelite_from_ndjson, .read_ndjson_lines(con),
-                     simplifyVector, simplifyDataFrame, simplifyMatrix)
+                     simplifyVector, simplifyDataFrame, simplifyMatrix,
+                     nestedDataFrame)
     return(if (is.null(records)) data.frame() else records)
   }
   repeat {
     lines <- .read_ndjson_lines(con, pagesize)
     if (!length(lines)) break
     page <- .Call(glazelite_from_ndjson, lines, simplifyVector,
-                  simplifyDataFrame, simplifyMatrix)
+                  simplifyDataFrame, simplifyMatrix, nestedDataFrame)
     if (!is.null(page)) handler(page)
   }
   invisible(NULL)

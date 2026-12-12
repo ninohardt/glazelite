@@ -119,6 +119,17 @@ check(fails(parse_text(deep(1000L))), "objects nested too deep in a record are r
 wide <- parse_text(paste0("[{", paste(sprintf('"k%d":{"v":[%d]}', 1:30000, 1:30000), collapse = ","), "}]"))
 check(is.data.frame(wide) && ncol(wide) == 30000L && identical(wide$k30000$v, list(30000L)) &&
         identical(wide$k1, structure(list(v = list(1L)), row.names = c(NA, -1L), class = "data.frame")), "30000 data frame columns")
+# Objects whose keys are data: with nestedDataFrame = FALSE the result grows
+# with the input, where the data frame column has a column per key.
+n_keys <- 20000L
+by_key <- paste0("[", paste(sprintf('{"id":%d,"byid":{"k%d":%d}}', seq_len(n_keys), seq_len(n_keys), seq_len(n_keys)), collapse = ","), "]")
+kept <- parse_text(by_key, nestedDataFrame = FALSE)
+check(is.data.frame(kept) && identical(kept$id, seq_len(n_keys)) && is.list(kept$byid) && !is.data.frame(kept$byid) &&
+        identical(kept$byid[[n_keys]], list(k20000 = n_keys)) && as.numeric(object.size(kept)) < 40 * nchar(by_key),
+      "objects keyed by data as a list column")
+small <- parse_text(paste0(substr(by_key, 1, regexpr('{"id":201,', by_key, fixed = TRUE) - 2L), "]"))
+check(is.data.frame(small$byid) && identical(dim(small$byid), c(200L, 200L)) && identical(small$byid$k200[200], 200L) &&
+        sum(!is.na(small$byid)) == 200L, "objects keyed by data as a data frame column")
 long_keys <- sprintf("%s%d", strrep("k", 70), 1:50)
 lk <- parse_text(paste0("{", paste(sprintf('"%s":{"v":[%d,"x"]}', long_keys, 1:50), collapse = ","), "}"))
 check(identical(names(lk), long_keys), "keys longer than 64 characters")

@@ -118,6 +118,25 @@ same('[{"p": {"x": 1}, "p": null}, {"p": {"x": 2}}]', frame(p = list(NULL, list(
 same('[{"a": [1, 2], "p": {"x": 1}}]', list(list(a = 1:2, p = list(x = 1L))), simplifyDataFrame = FALSE)
 same('[{"a": [1, 2], "p": {"x": 1}}]', list(list(a = list(1L, 2L), p = list(x = 1L))), simplifyVector = FALSE)
 
+# nestedDataFrame = FALSE: a field of objects is a list column of named lists
+same('[{"id": 1, "p": {"x": 1}}, {"id": 2, "p": {"y": "b"}}, {"id": 3}, {"id": 4, "p": null}, {"id": 5, "p": {}}]',
+     frame(id = 1:5, p = list(list(x = 1L), list(y = "b"), NULL, NULL, fromJSON("{}"))), nestedDataFrame = FALSE)
+same('[{"id": 1, "p": {"x": 1}}, {"id": 2, "p": {"y": "b"}}, {"id": 3}]',
+     frame(id = 1:3, p = frame(x = c(1L, NA, NA), y = c(NA, "b", NA))), nestedDataFrame = TRUE)
+# Arrays stay list columns, and an array of records in one of them is still
+# a data frame, whose own object fields follow the same argument
+same('[{"a": [1, 2], "items": [{"k": 1, "o": {"z": 1}}, {"k": 2}], "p": {"q": {"z": 1}, "r": [{"k": 1}]}}]',
+     frame(a = list(1:2), items = list(frame(k = 1:2, o = list(list(z = 1L), NULL))),
+           p = list(list(q = list(z = 1L), r = data.frame(k = 1L)))), nestedDataFrame = FALSE)
+same('{"rows": [{"p": {"x": 1}}, {"p": {"x": 2}}]}', list(rows = frame(p = list(list(x = 1L), list(x = 2L)))), nestedDataFrame = FALSE)
+# Objects next to other values are a list column either way
+same('[{"p": {"x": 1}}, {"p": [2]}, {"p": 3}]', frame(p = list(list(x = 1L), 2L, 3L)), nestedDataFrame = FALSE)
+# No effect where no data frame is made, and only TRUE or FALSE is accepted
+same('[{"p": {"x": 1}}]', list(list(p = list(x = 1L))), simplifyDataFrame = FALSE, nestedDataFrame = FALSE)
+same('{"p": {"x": [1, 2]}}', list(p = list(x = 1:2)), nestedDataFrame = FALSE)
+stopifnot(inherits(try(fromJSON("[1]", nestedDataFrame = NA), silent = TRUE), "try-error"),
+          inherits(try(fromJSON("[1]", nestedDataFrame = "no"), silent = TRUE), "try-error"))
+
 # What toJSON() writes for list and data frame columns reads back as it was
 nested <- frame(id = 1:3, tags = list(c("a", "b"), "c", character(0)),
                 p = frame(x = c(1.5, NA, 2.5), y = c("u", "v", NA)))
@@ -180,6 +199,17 @@ stopifnot(identical(stream_in(path),
           identical(stream_in(file(path), verbose = FALSE), stream_in(path)),
           identical(stream_in(path, simplifyDataFrame = FALSE)[[2]],
                     list(id = 2L, tags = list(), p = list(x = 2.5))))
+as_lists <- frame(id = 1:3, tags = list("a", character(0), c("b", "c")), p = list(list(x = 1L), list(x = 2.5), NULL))
+pages <- list()
+stream_in(path, handler = function(page) pages[[length(pages) + 1L]] <<- page, pagesize = 3L, nestedDataFrame = FALSE)
+stopifnot(identical(stream_in(path, nestedDataFrame = FALSE), as_lists),
+          identical(stream_in(file(path), verbose = FALSE, nestedDataFrame = FALSE), as_lists),
+          identical(pages, list(as_lists)))
+writeLines('[{"id": 1, "p": {"x": 1}}, {"id": 2, "p": {"y": "b"}}]', path)
+stopifnot(identical(read_json(path, simplifyVector = TRUE, nestedDataFrame = FALSE),
+                    frame(id = 1:2, p = list(list(x = 1L), list(y = "b")))),
+          identical(fromJSON(path, nestedDataFrame = FALSE), read_json(path, simplifyVector = TRUE, nestedDataFrame = FALSE)),
+          identical(read_json(path, simplifyVector = TRUE)$p, frame(x = c(1L, NA), y = c(NA, "b"))))
 writeLines(c("1", "2", "3"), path)
 stopifnot(identical(stream_in(path), 1:3))
 writeLines(character(), path)

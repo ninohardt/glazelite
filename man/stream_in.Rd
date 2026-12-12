@@ -11,7 +11,8 @@ stream_in(
   verbose = FALSE,
   simplifyVector = TRUE,
   simplifyDataFrame = simplifyVector,
-  simplifyMatrix = simplifyVector
+  simplifyMatrix = simplifyVector,
+  nestedDataFrame = TRUE
 )
 }
 \arguments{
@@ -36,6 +37,11 @@ effect unless \code{simplifyVector} is also \code{TRUE}.}
 \item{simplifyMatrix}{Simplify regular arrays of arrays to matrices and
 higher-dimensional arrays. Has no effect unless \code{simplifyVector} is also
 \code{TRUE}.}
+
+\item{nestedDataFrame}{In a data frame, whether a field that holds objects
+becomes a data frame column, as in jsonlite, or, if \code{FALSE}, a list
+column of named lists. Has no effect unless \code{simplifyDataFrame} is in
+effect. jsonlite has no such argument.}
 }
 \value{
 Without a \code{handler}, the collected records: a data frame when all

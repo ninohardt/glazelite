@@ -52,6 +52,13 @@
   `simplifyDataFrame = FALSE` still does. A data frame with list or data
   frame columns that `toJSON()` wrote is read back as it was. Records in
   which a field holds scalars of different types stay a list, as before.
+* `fromJSON()`, `read_json()` and `stream_in()` have a new argument,
+  `nestedDataFrame`. With the default `TRUE`, a field that holds objects
+  becomes a data frame column with one column per key. With `FALSE` it
+  becomes a list column of named lists. That is the better form for objects
+  whose keys are data, such as a map from identifiers to values, where the
+  data frame column has one mostly empty column per identifier and can be
+  far larger than the JSON text.
 * Documents nested up to 1000 levels deep are read; the limit was 256.
   `prettify()` still supports 256 levels and reports an error beyond that.
 * `read_json()` reads the whole file into memory before parsing. A single

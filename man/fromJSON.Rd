@@ -8,7 +8,8 @@ fromJSON(
   txt,
   simplifyVector = TRUE,
   simplifyDataFrame = simplifyVector,
-  simplifyMatrix = simplifyVector
+  simplifyMatrix = simplifyVector,
+  nestedDataFrame = TRUE
 )
 }
 \arguments{
@@ -23,6 +24,11 @@ effect unless \code{simplifyVector} is also \code{TRUE}.}
 \item{simplifyMatrix}{Simplify regular arrays of arrays to matrices and
 higher-dimensional arrays. Has no effect unless \code{simplifyVector} is also
 \code{TRUE}.}
+
+\item{nestedDataFrame}{In a data frame, whether a field that holds objects
+becomes a data frame column, as in jsonlite, or, if \code{FALSE}, a list
+column of named lists. Has no effect unless \code{simplifyDataFrame} is in
+effect. jsonlite has no such argument.}
 }
 \value{
 An R object: a named list for a JSON object; a list, atomic vector,
@@ -60,6 +66,14 @@ if all their other values are atomic vectors, or all are data frames, an
 empty array is an empty vector or data frame of that kind. Arrays of
 objects in which a field holds scalars of different types stay lists of
 records.
+
+A data frame column has one column for every key that occurs in the
+field's objects. That suits objects with the same few keys in every
+record. Where the keys are data, such as an object that maps identifiers
+to values, there is a column for every identifier, mostly filled with
+\code{NA}, and the result can be many times larger than the JSON text. Use
+\code{nestedDataFrame = FALSE} for such input: a field that holds objects is
+then a list column with one named list per record.
 }
 
 \examples{
@@ -71,6 +85,11 @@ fromJSON('[{"id": 1, "name": "A"}, {"id": 2, "name": "B"}]')
 str(fromJSON('[{"id": 1, "tags": ["a", "b"], "at": {"x": 0.5, "y": 2}},
               {"id": 2, "tags": [], "at": {"x": 1.5}}]'))
 fromJSON('[{"id": 1}, {"id": 2}]', simplifyDataFrame = FALSE)
+
+# Objects whose keys are data: one column per key, or one list per record
+by_name <- '[{"id": 1, "score": {"ann": 3}}, {"id": 2, "score": {"bob": 5}}]'
+fromJSON(by_name)$score
+fromJSON(by_name, nestedDataFrame = FALSE)$score
 \dontshow{\}) # examplesIf}
 }
 \seealso{

@@ -2,7 +2,8 @@
 # released glazelite 0.1.2 (see tools/make-test-fixtures.R). A rewrite of
 # either must not change what users get. The one intended change is checked
 # as closely: records whose fields hold arrays or objects are a data frame
-# since 0.2.0 and were a list of records before.
+# since 0.2.0 and were a list of records before. The same rule is checked
+# for nestedDataFrame = FALSE.
 library(glazelite)
 # Nothing to test where the package was built without its reader and writer;
 # tests/availability.R covers that build.
@@ -23,15 +24,17 @@ reader <- fixture$reader
 parse1 <- function(s, f) fromJSON_text(s, simplifyVector = f[1], simplifyDataFrame = f[2], simplifyMatrix = f[3])
 # fromJSON() treats a string that names an existing file as a path, so call
 # the parser for text directly.
-fromJSON_text <- function(s, simplifyVector, simplifyDataFrame, simplifyMatrix) {
-  .Call(get("glazelite_from_json", asNamespace("glazelite")), s, simplifyVector, simplifyDataFrame, simplifyMatrix)
+fromJSON_text <- function(s, simplifyVector, simplifyDataFrame, simplifyMatrix, nestedDataFrame = TRUE) {
+  .Call(get("glazelite_from_json", asNamespace("glazelite")), s, simplifyVector, simplifyDataFrame, simplifyMatrix, nestedDataFrame)
 }
 
 # How records become a data frame, written in R. `u` is a document read
 # without simplification and `s` the same document read with simplifyVector
 # but without simplifyDataFrame; neither depends on the rule. With
 # `nested = FALSE` this is the rule of 0.1.2, where only scalars could be
-# columns: in that form it has to reproduce every recorded result.
+# columns: in that form it has to reproduce every recorded result. With
+# `objects = FALSE` it is the rule for nestedDataFrame = FALSE, where a
+# field of objects is a list column.
 is_object <- function(u) is.list(u) && !is.null(names(u))
 is_array <- function(u) is.list(u) && is.null(names(u))
 kind_of <- function(v) {
@@ -56,7 +59,7 @@ fill_empty <- function(x) {
   x
 }
 # NULL when the records stay a list: a field with scalars of different types.
-records <- function(u, s, nested) {
+records <- function(u, s, nested, objects = TRUE) {
   n <- length(u)
   keys <- unique(unlist(lapply(u, names)))
   cols <- vector("list", length(keys))
@@ -69,7 +72,7 @@ records <- function(u, s, nested) {
     if (length(unique(here[scalars])) > 1) return(NULL)
     as_list <- function() {
       out <- vector("list", n)
-      for (i in which(kind != "null")) out[i] <- list(frames(uv[[i]], sv[[i]], nested))
+      for (i in which(kind != "null")) out[i] <- list(frames(uv[[i]], sv[[i]], nested, objects))
       fill_empty(out)
     }
     cols[[j]] <- if (!length(here)) {
@@ -79,11 +82,11 @@ records <- function(u, s, nested) {
       unlist(sv)
     } else if (!nested) {
       return(NULL)
-    } else if (all(here == "object")) {
+    } else if (objects && all(here == "object")) {
       none <- structure(list(), names = character())
       uv[kind == "null"] <- list(none)
       sv[kind == "null"] <- list(none)
-      sub <- records(uv, sv, nested)
+      sub <- records(uv, sv, nested, objects)
       if (is.null(sub)) as_list() else sub
     } else {
       as_list()
@@ -91,12 +94,12 @@ records <- function(u, s, nested) {
   }
   structure(cols, names = if (length(keys)) keys else character(), row.names = c(NA, -n), class = "data.frame")
 }
-frames <- function(u, s, nested) {
+frames <- function(u, s, nested, objects = TRUE) {
   if (is_array(u) && is.list(s) && length(u) && all(vapply(u, is_object, NA))) {
-    df <- records(u, s, nested)
+    df <- records(u, s, nested, objects)
     if (!is.null(df)) return(df)
   }
-  if (is.list(u) && is.list(s)) for (i in seq_along(u)) s[i] <- list(frames(u[[i]], s[[i]], nested))
+  if (is.list(u) && is.list(s)) for (i in seq_along(u)) s[i] <- list(frames(u[[i]], s[[i]], nested, objects))
   s
 }
 
@@ -109,11 +112,15 @@ for (j in seq_along(reader$flags)) {
       note(if (failed(actual)) "reader now rejects" else "reader now accepts", reader$inputs[i])
     } else if (failed(actual) || !f[2]) {
       if (!identical(actual, expected)) note("reader result changed", reader$inputs[i])
+      if (!identical(try1(fromJSON_text(reader$inputs[i], f[1], f[2], f[3], nestedDataFrame = FALSE)), expected))
+        note("nestedDataFrame matters without a data frame", reader$inputs[i])
     } else {
       u <- parse1(reader$inputs[i], c(FALSE, FALSE, FALSE))
       s <- parse1(reader$inputs[i], c(TRUE, FALSE, f[3]))
       if (!identical(frames(u, s, FALSE), expected)) note("the rule of 0.1.2 does not give its result", reader$inputs[i])
       if (!identical(actual, frames(u, s, TRUE))) note("reader result changed", reader$inputs[i])
+      as_lists <- try1(fromJSON_text(reader$inputs[i], f[1], f[2], f[3], nestedDataFrame = FALSE))
+      if (!identical(as_lists, frames(u, s, TRUE, objects = FALSE))) note("reader result with nestedDataFrame = FALSE", reader$inputs[i])
     }
   }
 }
@@ -148,6 +155,17 @@ for (j in seq_along(ndjson$flags)) {
       }
     }
     if (!identical(actual, expected)) note("stream_in() result changed", ndjson$inputs[[i]])
+    # nestedDataFrame = FALSE gives the same as applying its rule to the lines.
+    as_lists <- try1(stream_in(textConnection(ndjson$inputs[[i]]), simplifyVector = f[1], simplifyDataFrame = f[2], simplifyMatrix = f[3],
+                               nestedDataFrame = FALSE))
+    if (f[2] && !failed(actual) && is.data.frame(actual)) {
+      lines <- grep("[^ \t\r]", ndjson$inputs[[i]], value = TRUE)
+      u <- lapply(lines, parse1, c(FALSE, FALSE, FALSE))
+      s <- lapply(lines, parse1, c(TRUE, FALSE, f[3]))
+      if (!identical(as_lists, records(u, s, TRUE, objects = FALSE))) note("stream_in() result with nestedDataFrame = FALSE", ndjson$inputs[[i]])
+    } else if (!identical(as_lists, actual)) {
+      note("nestedDataFrame matters without a data frame in stream_in()", ndjson$inputs[[i]])
+    }
   }
 }
 
