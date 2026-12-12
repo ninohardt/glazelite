@@ -133,3 +133,51 @@ if (requireNamespace("jsonlite", quietly = TRUE)) {
   # jsonlite writes doubles with 15 significant digits, hence all.equal().
   stopifnot(isTRUE(all.equal(fromJSON(as.character(jsonlite::toJSON(df, digits = NA))), df)))
 }
+
+# Shared names cache must obey R copy-on-modify semantics
+recs <- fromJSON('[{"a":1,"b":2},{"a":3,"b":4}]', simplifyDataFrame = FALSE)
+names(recs[[1]])[1] <- "changed"
+stopifnot(identical(names(recs[[1]]), c("changed", "b")),
+          identical(names(recs[[2]]), c("a", "b")))
+
+# Large objects (> 16 keys), including duplicate keys and nested large objects
+keys25 <- paste0("k", seq_len(25L))
+obj25_txt <- paste0("{", paste(sprintf('"%s":%d', keys25, seq_len(25L)), collapse = ","),
+                    ',"k3":999}')
+obj25 <- fromJSON(obj25_txt)
+expected25 <- as.list(seq_len(25L))
+names(expected25) <- keys25
+expected25$k3 <- 999L
+stopifnot(identical(obj25, expected25))
+
+# Data frame edge cases: int->real promotion across gaps, all-null->typed, escaped keys
+same('[{"a":1},{"b":"x"},{"a":2.5,"c":true}]',
+     data.frame(a = c(1, NA, 2.5), b = c(NA, "x", NA), c = c(NA, NA, TRUE)))
+same('[{"a":null},{"a":null},{"a":42}]', data.frame(a = c(NA_integer_, NA_integer_, 42L)))
+same('[{"a\\"b":1},{"a\\"b":2}]', data.frame('a"b' = 1:2, check.names = FALSE))
+
+# Strict number & unicode edge cases
+stopifnot(
+  identical(fromJSON("0"), 0L),
+  identical(fromJSON("-0"), 0L),
+  identical(fromJSON("1.0"), 1.0),
+  identical(fromJSON("1e2"), 100L),
+  identical(fromJSON("1e-2"), 0.01),
+  identical(fromJSON('"\\uD83D\\uDE00"'), "\U0001F600"),
+  fails(fromJSON("01")),
+  fails(fromJSON("+1")),
+  fails(fromJSON("1.")),
+  fails(fromJSON("1e")),
+  fails(fromJSON("1e500")),
+  fails(fromJSON('"\\uD800"')),
+  fails(fromJSON('"a\nb"')),
+  fails(fromJSON('[1,2,]')),
+  fails(fromJSON('{"a":1,}'))
+)
+
+# NDJSON malformed string reports the failing record number
+path2 <- tempfile(fileext = ".ndjson")
+writeLines(c('{"a": "ok"}', '{"a": "unterminated'), path2)
+msg2 <- tryCatch(stream_in(path2), error = conditionMessage)
+stopifnot(grepl("record 2", msg2, fixed = TRUE))
+unlink(path2)

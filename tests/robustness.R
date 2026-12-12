@@ -1,0 +1,319 @@
+# Checks that do not depend on recorded results: properties that must hold
+# for any input, and regression tests for defects found in review.
+library(glazelite)
+
+problems <- character()
+# `ok` is evaluated here, so that an unexpected error counts as a failure of
+# that check instead of ending the script.
+check <- function(ok, what) {
+  passed <- tryCatch(isTRUE(ok), error = function(e) FALSE)
+  if (!passed) problems <<- c(problems, what)
+}
+fails <- function(expr) inherits(try(expr, silent = TRUE), "try-error")
+# NA when writing fails, so that the checks below report it.
+json <- function(...) tryCatch(as.character(toJSON(...)), error = function(e) NA_character_)
+parse_text <- function(s, ...) fromJSON(s, ...)
+
+## ---- strings of every length around the block sizes of the scanners --------
+for (n in c(0:40, 62:66, 126:130, 4094:4098)) {
+  base <- strrep("a", n)
+  for (s in c(base, paste0(base, "\""), paste0("\\", base), paste0(base, "\n", base), paste0(base, "é"),
+              paste0("☃", base), paste0(base, "\x01"), paste0(base, "\x1f", base), paste0(base, "\U0001F600"))) {
+    Encoding(s) <- "UTF-8"
+    text <- json(s)
+    check(validate(text), sprintf("string of %d characters is not written as valid JSON", n))
+    check(identical(parse_text(text), s), sprintf("string of %d characters does not round-trip", n))
+    check(identical(parse_text(json(list(s, s), auto_unbox = TRUE)), c(s, s)), sprintf("array of strings of %d characters", n))
+    check(identical(names(parse_text(json(setNames(list(1L), paste0("k", s))))), paste0("k", s)), sprintf("key of %d characters", n))
+  }
+}
+# Every control character is escaped, in short and in long strings.
+for (code in c(1:31, 127)) {
+  ch <- rawToChar(as.raw(code))
+  for (s in c(ch, paste0("ab", ch, "cd"), paste0(strrep("x", 5000), ch))) {
+    check(validate(json(s)) && identical(parse_text(json(s)), s), sprintf("control character %d does not round-trip", code))
+  }
+}
+
+## ---- numbers ---------------------------------------------------------------
+set.seed(42)
+doubles <- c(0, 1, -1, 0.1, 1 / 3, pi, 1e-5, 1e15, 1e16, 1e21, 1e22, 2^31, 2^53, 1e300, .Machine$double.xmax, .Machine$double.xmin, 4.9e-324,
+             10^(-300:300), rnorm(5000), runif(5000) * 10^sample(-300:300, 5000, TRUE),
+             suppressWarnings(readBin(as.raw(sample(0:255, 8 * 4000, TRUE)), "double", 4000)))
+doubles <- doubles[is.finite(doubles)]
+check(identical(parse_text(json(doubles, always_decimal = TRUE)), doubles), "doubles do not round-trip exactly")
+check(identical(parse_text(json(matrix(doubles[1:6000], 60), always_decimal = TRUE)), matrix(doubles[1:6000], 60)), "double matrix does not round-trip")
+ints <- c(0L, 1L, -1L, .Machine$integer.max, -.Machine$integer.max, sample(-1e9:1e9, 5000))
+check(identical(parse_text(json(ints)), ints), "integers do not round-trip")
+check(identical(parse_text(json(c(ints[1:10], NA))), c(ints[1:10], NA)), "integers with NA do not round-trip")
+check(identical(parse_text("[1, 2, 3.5, 4]"), c(1, 2, 3.5, 4)), "integers followed by a double")
+check(identical(parse_text("[1, 2147483648, 3]"), c(1, 2147483648, 3)), "integer overflow inside an array")
+check(identical(parse_text(paste0("[", paste(c(1:5000, 0.5), collapse = ","), "]")), c(1:5000, 0.5)), "late promotion to double")
+for (bad in c("01", "-", "1.", ".5", "+1", "1e", "1e+", "0x10", "NaN", "Infinity", "-Infinity", "1.2.3", "--1", "1 2", "- 1")) {
+  check(fails(parse_text(bad)) && !validate(bad), paste("invalid number accepted:", bad))
+  check(fails(parse_text(paste0("[1.5,", bad, "]"))), paste("invalid number accepted in an array:", bad))
+  check(fails(parse_text(paste0('[{"a":', bad, "}]"))), paste("invalid number accepted in a record:", bad))
+}
+
+## ---- containers that are larger than the parser's fixed-size fast paths ----
+for (k in c(1L, 15L, 16L, 17L, 18L, 40L, 300L)) {
+  keys <- sprintf("key%d", seq_len(k))
+  obj <- parse_text(paste0("{", paste(sprintf('"%s":%d', keys, seq_len(k)), collapse = ","), "}"))
+  check(identical(names(obj), keys) && identical(unlist(obj, use.names = FALSE), seq_len(k)), sprintf("object with %d keys", k))
+  dup <- parse_text(paste0("{", paste(sprintf('"%s":%d', c(keys, keys[1]), seq_len(k + 1)), collapse = ","), "}"))
+  check(identical(names(dup), keys) && identical(dup[[1]], k + 1L), sprintf("duplicate key in an object with %d keys", k))
+  recs <- parse_text(paste0("[", paste(rep(paste0("{", paste(sprintf('"%s":[%d]', keys, seq_len(k)), collapse = ","), "}"), 3), collapse = ","), "]"))
+  check(length(recs) == 3L && identical(names(recs[[3]]), keys), sprintf("records with %d keys and nested values", k))
+}
+mixed <- paste0("[", paste(ifelse(seq_len(20000) %% 2 == 0, seq_len(20000), sprintf('"s%d"', seq_len(20000))), collapse = ","), "]")
+big <- parse_text(mixed)
+check(length(big) == 20000L && identical(big[[19999]], "s19999") && identical(big[[20000]], 20000L), "list of 20000 mixed values")
+nested <- parse_text(paste0("[", paste(sprintf('{"id":%d,"u":[%d,"%s"]}', 1:12000, 1:12000, strrep("z", 70)), collapse = ","), "]"))
+check(length(nested) == 12000L && identical(nested[[12000]], list(id = 12000L, u = list(12000L, strrep("z", 70)))), "12000 records with nested values")
+long_keys <- sprintf("%s%d", strrep("k", 70), 1:50)
+lk <- parse_text(paste0("{", paste(sprintf('"%s":{"v":[%d,"x"]}', long_keys, 1:50), collapse = ","), "}"))
+check(identical(names(lk), long_keys), "keys longer than 64 characters")
+
+## ---- properties that hold for every document -------------------------------
+rand_string <- function() {
+  pool <- c(letters, LETTERS, 0:9, " ", "_", "\\n", "\\t", "\\\"", "\\\\", "\\u00e9", "\\u2603", "é", "☃", "\U0001F600", "\\/")
+  paste0('"', paste(sample(pool, sample(c(0:12, 20, 70), 1), TRUE), collapse = ""), '"')
+}
+rand_number <- function() switch(sample(4, 1), as.character(sample(-1000:1000, 1)), format(rnorm(1) * 10^sample(-5:8, 1), digits = sample(1:17, 1)),
+                                 as.character(sample(c(2147483647, 2147483648, -2147483648, 0), 1)), sprintf("%.3f", runif(1, -1e4, 1e4)))
+rand_ws <- function() if (runif(1) < 0.15) sample(c(" ", "\n", "\t", "\r\n"), 1) else ""
+rand_record <- function(depth, n = sample(1:5, 1)) {
+  keys <- if (n > 9) paste0("key", seq_len(n)) else sample(c("id", "name", "x", "y", "flag", "tags", "ké", "a b", ""), n)
+  paste0("{", rand_ws(), paste(sprintf('"%s"%s:%s%s', keys, rand_ws(), rand_ws(), vapply(keys, function(k) rand_value(depth + 1), "")), collapse = ","), rand_ws(), "}")
+}
+rand_value <- function(depth) {
+  kind <- sample(if (depth >= 4) 1:5 else 1:9, 1)
+  if (kind == 1) return(sample(c("true", "false"), 1))
+  if (kind == 2) return("null")
+  if (kind <= 4) return(rand_number())
+  if (kind == 5) return(rand_string())
+  n <- sample(c(0:6, 17, 40), 1, prob = c(1, 3, 3, 3, 2, 2, 2, 0.5, 0.3))
+  if (kind > 7) return(rand_record(depth, n))
+  g <- sample(1:5, 1)
+  gen <- function() switch(g, rand_number(), rand_string(), sample(c("true", "false", "null"), 1), rand_record(depth), rand_value(depth + 1))
+  paste0("[", rand_ws(), paste(vapply(seq_len(n), function(i) gen(), ""), collapse = paste0(",", rand_ws())), rand_ws(), "]")
+}
+docs <- vapply(1:400, function(i) rand_value(0), "")
+path <- tempfile(fileext = ".json")
+have_jsonlite <- requireNamespace("jsonlite", quietly = TRUE)
+for (doc in docs) {
+  simplified <- parse_text(doc)
+  plain <- parse_text(doc, simplifyVector = FALSE)
+  check(validate(doc), "a generated document is reported as invalid")
+  check(identical(parse_text(prettify(doc)), simplified) && identical(parse_text(minify(doc)), simplified), "prettify() or minify() changes the content")
+  check(identical(as.character(minify(prettify(doc))), as.character(minify(doc))), "minify(prettify(x)) differs from minify(x)")
+  writeBin(charToRaw(enc2utf8(doc)), path)
+  check(identical(read_json(path, simplifyVector = TRUE), simplified) && identical(read_json(path), plain), "read_json() differs from fromJSON()")
+  if (have_jsonlite) check(isTRUE(all.equal(plain, jsonlite::fromJSON(doc, simplifyVector = FALSE))), "unsimplified result differs from jsonlite")
+  # One document per line is read like an array of those documents.
+  check(identical(stream_in(textConnection(rep(as.character(minify(doc)), 3))), parse_text(paste0("[", doc, ",", doc, ",", doc, "]"))),
+        "stream_in() differs from fromJSON() of the same records")
+}
+# A damaged document is either rejected by everything or accepted by everything.
+damage <- function(s) {
+  b <- charToRaw(s); i <- sample(length(b), 1)
+  out <- switch(sample(3, 1), rawToChar(b[-i]), rawToChar(append(b, charToRaw(sample(c(",", "]", "}", "\"", "\\", "[", "{", "0", "e", "-", ".", ":"), 1)), i)),
+                rawToChar(b[seq_len(max(0, length(b) - sample(1:3, 1)))]))
+  Encoding(out) <- "UTF-8"
+  out
+}
+for (doc in vapply(sample(docs[nchar(docs, "bytes") > 3], 400, TRUE), damage, "")) {
+  ok <- !fails(parse_text(doc, simplifyVector = FALSE))
+  check(identical(ok, !fails(parse_text(doc))), "simplification changes whether a document is accepted")
+  check(identical(ok, as.logical(validate(doc))), "validate() disagrees with fromJSON() on a damaged document")
+  writeBin(charToRaw(enc2utf8(doc)), path)
+  check(identical(ok, !fails(read_json(path))), "read_json() disagrees with fromJSON() on a damaged document")
+  if (have_jsonlite && ok) check(jsonlite::validate(doc), "accepted a document that jsonlite rejects")
+}
+unlink(path)
+
+## ---- NDJSON: every line must be one complete document ----------------------
+check(fails(stream_in(textConnection(c("[1,2]]", "[3,4]")))), "stream_in() accepts a line with an extra closing bracket")
+check(fails(stream_in(textConnection("[1,2],[3,4]"))), "stream_in() accepts two documents on one line")
+check(identical(stream_in(textConnection(c("[1,2]", "[3,4]"))), matrix(1:4, 2, byrow = TRUE)), "stream_in() of two arrays")
+message_of <- function(expr) tryCatch({ expr; "" }, error = conditionMessage)
+check(grepl("record 3", message_of(stream_in(textConnection(c('{"a":1}', '{"a":2}', '{"a":'))))), "error does not name the failing record")
+
+# File-path fast path in stream_in() must agree with connection path (LF, CRLF,
+# blank lines, empty files, and error record numbering).
+local({
+  nd_path <- tempfile(fileext = ".ndjson")
+  on.exit(unlink(nd_path), add = TRUE)
+  writeBin(charToRaw('{"a":1,"b":"x"}\r\n\r\n   \n{"a":2.5}\r\n{"b":"z","a":3}\n'), nd_path)
+  check(identical(stream_in(nd_path), stream_in(file(nd_path))), "stream_in(path) differs from stream_in(file(path)) on CRLF/blank lines")
+  check(identical(stream_in(nd_path, simplifyDataFrame = FALSE), stream_in(file(nd_path), simplifyDataFrame = FALSE)), "stream_in(path, simplifyDataFrame=FALSE) differs")
+  writeBin(raw(0), nd_path)
+  check(identical(stream_in(nd_path), data.frame()), "stream_in(path) on empty file")
+  writeBin(charToRaw('{"a":1}\r\n{"a":\r\n'), nd_path)
+  check(grepl("record 2", message_of(stream_in(nd_path))), "stream_in(path) error does not name failing record")
+})
+
+# What a path could be in 0.1.2, where it was read through an R connection,
+# must still work: compressed files, a byte-order mark, and every line end.
+local({
+  expected <- data.frame(id = 1:3, s = c("r1", "r2", "r3"))
+  lines <- c('{"id":1,"s":"r1"}', '{"id":2,"s":"r2"}', '{"id":3,"s":"r3"}')
+  dir <- tempfile("glazelite_ndjson_")
+  dir.create(dir)
+  on.exit(unlink(dir, recursive = TRUE), add = TRUE)
+  for (kind in c("gzfile", "bzfile", "xzfile")) {
+    path <- file.path(dir, paste0("data.", kind))
+    con <- get(kind)(path, "wb")
+    writeLines(lines, con)
+    close(con)
+    check(identical(stream_in(path), expected), sprintf("stream_in(path) does not read a file written with %s()", kind))
+    check(identical(stream_in(path, simplifyVector = FALSE), stream_in(get(kind)(path), simplifyVector = FALSE)),
+          sprintf("stream_in(path) and stream_in(%s(path)) differ", kind))
+  }
+  bom <- as.raw(c(0xef, 0xbb, 0xbf))
+  path <- file.path(dir, "plain.ndjson")
+  for (eol in c("\n", "\r\n", "\r")) {
+    text <- charToRaw(paste0(paste(lines, collapse = eol), eol))
+    writeBin(text, path)
+    check(identical(stream_in(path), expected), sprintf("stream_in(path) with line end %s", encodeString(eol)))
+    writeBin(c(bom, text), path)
+    check(identical(stream_in(path), expected), sprintf("stream_in(path) with a byte-order mark and line end %s", encodeString(eol)))
+  }
+  writeBin(charToRaw("1\n2\r\n3\r4\n\r5\r\r\n6"), path)
+  check(identical(stream_in(path), 1:6), "stream_in(path) with mixed line ends")
+  # Only the first six bytes are inspected for compression: files shorter
+  # than that, and a compressed file with many records, must still be read.
+  for (short in c("7", "7\n", "[]", "true", "1\n2\n", '"ab"')) {
+    writeBin(charToRaw(short), path)
+    check(identical(stream_in(path), stream_in(textConnection(strsplit(short, "\n")[[1]]))),
+          sprintf("stream_in(path) on a file of %d bytes", nchar(short)))
+  }
+  many <- sprintf('{"id":%d,"s":"row %d"}', 1:5000, 1:5000)
+  writeLines(many, path)
+  zipped <- file.path(dir, "many.ndjson.gz")
+  con <- gzfile(zipped, "wb")
+  writeLines(many, con)
+  close(con)
+  check(identical(stream_in(zipped), stream_in(path)) && nrow(stream_in(zipped)) == 5000L,
+        "stream_in(path) on a compressed file with 5000 records")
+  writeBin(c(bom, charToRaw("\n")), path)
+  check(identical(stream_in(path), data.frame()), "stream_in(path) on a file with only a byte-order mark")
+  writeBin(charToRaw('{"a":1}\r{"a":\r'), path)
+  check(grepl("record 2", message_of(stream_in(path))), "stream_in(path) with CR line ends does not name the failing record")
+  missing <- file.path(dir, "no-such-file.ndjson")
+  check(grepl("no-such-file.ndjson", message_of(stream_in(missing)), fixed = TRUE), "error for a missing file does not name the file")
+})
+
+## ---- deep nesting ----------------------------------------------------------
+for (depth in c(50, 250, 300, 900)) {
+  deep <- paste0(strrep("[", depth), strrep("]", depth))
+  if (!fails(parse_text(deep))) {
+    pretty <- try(as.character(prettify(deep)), silent = TRUE)
+    check(inherits(pretty, "try-error") || identical(as.character(minify(pretty)), deep),
+          sprintf("prettify() returns something other than the document at depth %d", depth))
+  }
+}
+check(fails(parse_text(paste0(strrep("[", 5000), strrep("]", 5000)))), "5000 levels of nesting are accepted")
+# Exact depth limit (1000): simplified, unsimplified, and validate() must agree.
+for (inner in c("1", '[{"a":1}]', "[[1]]", "[]", "{}")) {
+  for (d in c(998L, 999L, 1000L, 1001L)) {
+    doc <- paste0(strrep("[", d), inner, strrep("]", d))
+    ok_s <- !fails(parse_text(doc, simplifyVector = TRUE))
+    ok_u <- !fails(parse_text(doc, simplifyVector = FALSE))
+    ok_v <- isTRUE(as.logical(validate(doc)))
+    check(identical(ok_s, ok_u) && identical(ok_s, ok_v),
+          sprintf("depth %d (%s): simplifyVector=TRUE/FALSE and validate() disagree", d, inner))
+  }
+}
+
+## ---- bytes-encoded strings must fail via C++ exceptions (no resource leak) --
+bytes_dir <- tempfile("glazelite_bytes_")
+dir.create(bytes_dir)
+bytes_str <- "caf\xe9"
+Encoding(bytes_str) <- "bytes"
+check(fails(toJSON(bytes_str)), "toJSON() accepted bytes-encoded string")
+check(fails(write_json(bytes_str, file.path(bytes_dir, "out.json"))), "write_json() accepted bytes-encoded string")
+check(length(list.files(bytes_dir, all.files = TRUE, no.. = TRUE)) == 0L,
+      "write_json() left a temporary file after bytes-encoding error")
+unlink(bytes_dir, recursive = TRUE)
+bytes_json <- paste0('"', bytes_str, '"')
+Encoding(bytes_json) <- "bytes"
+check(fails(fromJSON(bytes_json)), "fromJSON() accepted bytes-encoded string")
+check(fails(validate(bytes_json)), "validate() accepted bytes-encoded string")
+
+## ---- writer: fast and general code paths must agree ------------------------
+level_na <- addNA(factor(c("a", NA)))
+check(identical(json(level_na), '["a",null]'), "a factor level that is NA is not written as null")
+check(identical(json(data.frame(f = level_na)), '[{"f":"a"},{"f":null}]'), "NA factor level in a data frame")
+vec <- function(type, n) switch(type,
+  int = sample(c(NA, 0L, .Machine$integer.max, sample(-1000:1000, 20)), n, TRUE), dbl = sample(c(NA, NaN, Inf, -Inf, sample(doubles, 30)), n, TRUE),
+  lgl = sample(c(TRUE, FALSE, NA), n, TRUE), chr = sample(c(NA, "", "a b", "q\"q", "t\tn\n", "é☃", "c\x01d", strrep("L", 70)), n, TRUE),
+  fct = factor(sample(c("a", "b \"q\"", NA), n, TRUE), levels = c("z", "a", "b \"q\"")), date = as.Date(sample(c(NA, -1, 0, 19000:20500), n, TRUE), origin = "1970-01-01"))
+types <- c("int", "dbl", "lgl", "chr", "fct", "date")
+rand_df <- function(n) {
+  d <- as.data.frame(setNames(lapply(sample(types, 4, TRUE), vec, n), paste0("c", 1:4)), stringsAsFactors = FALSE)
+  if (n > 0 && runif(1) < 0.4) d$m <- matrix(sample(doubles, n * 2), n)
+  if (n > 0 && runif(1) < 0.4) d$l <- lapply(seq_len(n), function(i) if (i %% 3 == 0) NULL else vec(sample(types[1:4], 1), sample(0:3, 1)))
+  if (n > 0 && runif(1) < 0.3) rownames(d) <- paste0("row", seq_len(n))
+  d
+}
+objects <- c(lapply(1:150, function(i) rand_df(sample(c(0, 1, 2, 7, 60), 1))), lapply(1:150, function(i) vec(sample(types, 1), sample(c(0, 1, 2, 30), 1))),
+             lapply(1:60, function(i) lapply(seq_len(sample(0:4, 1)), function(j) vec(sample(types, 1), sample(0:3, 1)))),
+             lapply(1:40, function(i) array(vec(sample(types[1:5], 1), 24), sample(list(c(2L, 3L, 4L), c(4L, 6L), c(1L, 24L), 24L), 1)[[1]])))
+out <- tempfile(fileext = ".json")
+for (x in objects) {
+  for (opts in list(list(), list(dataframe = "columns"), list(dataframe = "values", na = "string"), list(auto_unbox = TRUE, digits = 4), list(factor = "integer", Date = "epoch"))) {
+    compact <- do.call(json, c(list(x), opts))
+    pretty <- do.call(json, c(list(x), opts, list(pretty = TRUE)))
+    check(validate(compact), "toJSON() writes invalid JSON")
+    check(identical(as.character(minify(pretty)), compact), "pretty and compact output differ in content")
+    do.call(write_json, c(list(x, out), opts))
+    check(identical(readChar(out, file.info(out)$size, useBytes = TRUE), enc2utf8(compact)) ||
+            identical(readBin(out, "raw", file.info(out)$size), charToRaw(enc2utf8(compact))), "write_json() and toJSON() differ")
+    if (have_jsonlite && is.data.frame(x) && is.null(x$l)) {
+      theirs <- as.character(do.call(jsonlite::toJSON, c(list(x, digits = 4, na = "string"), opts[setdiff(names(opts), c("digits", "na"))])))
+      ours <- do.call(json, c(list(x, digits = 4, na = "string"), opts[setdiff(names(opts), c("digits", "na"))]))
+      check(identical(ours, theirs), "data frame output differs from jsonlite")
+    }
+  }
+}
+frames <- objects[1:150]
+for (d in frames[vapply(frames, function(x) nrow(x) > 0, TRUE)]) {
+  stream_out(d, out)
+  via_con <- tempfile(); stream_out(d, file(via_con), pagesize = 7)
+  check(identical(readLines(out), readLines(via_con)), "stream_out() to a path and to a connection differ")
+  check(length(readLines(out)) == nrow(d), "stream_out() does not write one line per row")
+  unlink(via_con)
+}
+unlink(out)
+
+## ---- optional: the reader under gctorture ----------------------------------
+# Slow, so it only runs when GLAZELITE_TEST_GCTORTURE is set. Parsing with a
+# garbage collection at every allocation exposes R objects that are not
+# protected. The torture run comes first, so that no earlier result keeps the
+# strings alive.
+if (nzchar(Sys.getenv("GLAZELITE_TEST_GCTORTURE"))) {
+  torture <- function(text) {
+    invisible(gctorture2(step = 1L))
+    got <- try(parse_text(text), silent = TRUE)
+    invisible(gctorture2(step = 0L))
+    junk <- lapply(1:3000, function(i) paste0(strrep(sample(letters, 1), sample(1:120, 1)), i))
+    identical(got, parse_text(text))
+  }
+  # These strings must not occur anywhere else in this file: a live copy
+  # elsewhere would keep them from being collected.
+  long <- function(i) paste0(strrep("G", 70), i)
+  check(torture(paste0("{", paste(sprintf('"%s": {"a%d": [1, "x%d", {"b%d": "%s"}]}', vapply(1:6, long, ""), 1:6, 1:6, 1:6, strrep("H", 80)), collapse = ","), "}")),
+        "gctorture: object with long keys")
+  check(torture(paste0("[", paste(sprintf('{"id": %d, "name": "n%d", "long": "%s%d"}', 1:40, 1:40, strrep("J", 70), 1:40), collapse = ","), "]")),
+        "gctorture: data frame with long strings")
+  check(torture(paste0("[", paste(sprintf('["%s%d", "b%d"]', strrep("P", 70), 1:40, 1:40), collapse = ","), "]")), "gctorture: matrix of long strings")
+  check(torture(paste0('{"a": [', paste(sprintf('"%s%d"', strrep("R", 70), 1:40), collapse = ","), "]}")), "gctorture: array of long strings")
+  check(torture(paste0("[", paste(sprintf('{"gu%d": [%d, "gs%d"], "gw%d": {"gz%d": null}}', 1:40, 1:40, 1:40, 1:40, 1:40), collapse = ","), "]")),
+        "gctorture: records with unique keys")
+}
+
+if (length(problems)) {
+  counts <- table(problems)
+  stop(length(counts), " kind(s) of problem:\n  ", paste(sprintf("%s (%d)", names(counts), as.integer(counts)), collapse = "\n  "), call. = FALSE)
+}

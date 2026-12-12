@@ -14,7 +14,7 @@ unbox(x)
 }
 \description{
 By default a vector of length one is written as a JSON array with one
-element. \code{unbox()} marks a single value so that \code{\link[jsonlite:fromJSON]{jsonlite::toJSON()}} writes it as a
+element. \code{unbox()} marks a single value so that \code{\link[=toJSON]{toJSON()}} writes it as a
 scalar, without unboxing every length-one vector as \code{auto_unbox = TRUE}
 does. A data frame with one row is written as a single object.
 }
@@ -23,5 +23,5 @@ toJSON(list(id = unbox(1L), tags = "a"))
 toJSON(list(first = unbox(data.frame(id = 1L, name = "A"))))
 }
 \seealso{
-The \code{auto_unbox} argument of \code{\link[jsonlite:fromJSON]{jsonlite::toJSON()}}.
+The \code{auto_unbox} argument of \code{\link[=toJSON]{toJSON()}}.
 }

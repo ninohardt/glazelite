@@ -45,7 +45,7 @@ default), or as JSON \code{null} (\code{"null"}).}
 \item{na}{Encode missing and non-finite values as JSON null or as strings.}
 
 \item{auto_unbox}{Whether length-one atomic vectors become scalars. Use
-\code{\link[jsonlite:unbox]{jsonlite::unbox()}} to mark individual values instead.}
+\code{\link[=unbox]{unbox()}} to mark individual values instead.}
 
 \item{digits}{\code{NA} (the default) writes every number as the shortest text
 that reads back to the same value. A number gives the maximum number of
@@ -72,7 +72,7 @@ A length-one character vector of class
 }
 \description{
 This function returns one R string, so it retains R's string-size limit.
-Use \code{\link[jsonlite:read_json]{jsonlite::write_json()}} for large output.
+Use \code{\link[=write_json]{write_json()}} for large output.
 }
 \details{
 The arguments and the structure of the output follow
@@ -93,6 +93,6 @@ toJSON(df, dataframe = "columns", factor = "integer", Date = "epoch")
 toJSON(df, pretty = TRUE)
 }
 \seealso{
-\code{\link[jsonlite:fromJSON]{jsonlite::fromJSON()}} for the reverse conversion, \code{\link[jsonlite:read_json]{jsonlite::write_json()}} to write
+\code{\link[=fromJSON]{fromJSON()}} for the reverse conversion, \code{\link[=write_json]{write_json()}} to write
 to a file.
 }

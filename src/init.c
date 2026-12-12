@@ -7,6 +7,7 @@ extern SEXP glazelite_write_json(SEXP, SEXP, SEXP);
 extern SEXP glazelite_stream_batch(SEXP, SEXP, SEXP, SEXP);
 extern SEXP glazelite_from_json(SEXP, SEXP, SEXP, SEXP);
 extern SEXP glazelite_from_ndjson(SEXP, SEXP, SEXP, SEXP);
+extern SEXP glazelite_read_ndjson(SEXP, SEXP, SEXP, SEXP);
 extern SEXP glazelite_read_json(SEXP, SEXP, SEXP, SEXP);
 extern SEXP glazelite_validate(SEXP);
 extern SEXP glazelite_minify(SEXP);
@@ -18,6 +19,7 @@ static const R_CallMethodDef call_methods[] = {
   {"glazelite_stream_batch", (DL_FUNC) &glazelite_stream_batch, 4},
   {"glazelite_from_json", (DL_FUNC) &glazelite_from_json, 4},
   {"glazelite_from_ndjson", (DL_FUNC) &glazelite_from_ndjson, 4},
+  {"glazelite_read_ndjson", (DL_FUNC) &glazelite_read_ndjson, 4},
   {"glazelite_read_json", (DL_FUNC) &glazelite_read_json, 4},
   {"glazelite_validate", (DL_FUNC) &glazelite_validate, 1},
   {"glazelite_minify", (DL_FUNC) &glazelite_minify, 1},

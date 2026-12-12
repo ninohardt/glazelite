@@ -423,9 +423,10 @@ fromJSON <- function(txt, simplifyVector = TRUE,
 
 #' Parse a JSON file with Glaze
 #'
-#' This avoids loading the file as an R string, but the parsed R object still
-#' occupies memory. A JSON token longer than the native input window is not
-#' supported; use [stream_in()] for NDJSON records.
+#' Reads the file into native memory and parses it directly without loading it
+#' as an R string, so files larger than R's 2 GB string limit can be read as
+#' long as the file and the parsed R object fit in memory. Use [stream_in()]
+#' with a `handler` to process large NDJSON files page by page.
 #'
 #' As in jsonlite, `read_json()` returns nested lists unless
 #' `simplifyVector = TRUE`.
@@ -455,8 +456,10 @@ read_json <- function(path, simplifyVector = FALSE,
 #' process the input page by page without collecting all of it in memory.
 #' Records are simplified as the elements of one JSON array would be by
 #' [fromJSON()]; with a `handler`, each page is simplified on its own.
-#' @param con An input path or an R connection. A connection that is not yet
-#'   open is opened for reading and closed again on exit.
+#' @param con An input path or an R connection. A path may name a file
+#'   compressed with gzip, bzip2 or xz, which is decompressed while reading. A
+#'   connection that is not yet open is opened for reading and closed again
+#'   on exit.
 #' @param handler Optional function called for each page. When absent, pages
 #'   are collected and returned.
 #' @param pagesize Number of lines read per page when a `handler` is given.
@@ -486,7 +489,16 @@ stream_in <- function(con, handler = NULL, pagesize = 500L, verbose = FALSE,
                       simplifyMatrix = simplifyVector) {
   stopifnot(length(pagesize) == 1L, is.finite(pagesize), pagesize > 0)
   if (is.character(con)) {
-    con <- file(.check_path(con), open = "rt", encoding = "UTF-8")
+    path <- .check_path(con)
+    if (is.null(handler)) {
+      records <- .Call(glazelite_read_ndjson, path, simplifyVector,
+                       simplifyDataFrame, simplifyMatrix)
+      if (!inherits(records, "glazelite_compressed_file")) {
+        return(if (is.null(records)) data.frame() else records)
+      }
+      # A compressed file: read it through a connection, which decompresses.
+    }
+    con <- file(path, open = "rt", encoding = "UTF-8")
     on.exit(close(con), add = TRUE)
   } else if (inherits(con, "connection")) {
     if (!isOpen(con)) {

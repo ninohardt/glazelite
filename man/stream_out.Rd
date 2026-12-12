@@ -15,7 +15,7 @@ stream_out(x, con, pagesize = 500L, verbose = FALSE, ...)
 
 \item{verbose}{Accepted for compatibility with jsonlite and ignored.}
 
-\item{...}{Options passed on to \code{\link[jsonlite:fromJSON]{jsonlite::toJSON()}}, such as \code{digits}, \code{factor} or
+\item{...}{Options passed on to \code{\link[=toJSON]{toJSON()}}, such as \code{digits}, \code{factor} or
 \code{na}. \code{auto_unbox} defaults to \code{TRUE} here, and every record is written
 on one line.}
 }
@@ -57,5 +57,5 @@ stream_in(gzfile(zipped))
 unlink(c(path, zipped))
 }
 \seealso{
-\code{\link[jsonlite:stream_in]{jsonlite::stream_in()}} to read newline-delimited JSON.
+\code{\link[=stream_in]{stream_in()}} to read newline-delimited JSON.
 }

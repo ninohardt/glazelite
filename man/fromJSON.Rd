@@ -13,7 +13,7 @@ fromJSON(
 }
 \arguments{
 \item{txt}{A length-one JSON string. If it names an existing file, that
-file is read with \code{\link[jsonlite:read_json]{jsonlite::read_json()}}.}
+file is read with \code{\link[=read_json]{read_json()}}.}
 
 \item{simplifyVector}{Simplify arrays of scalar values to atomic vectors.}
 
@@ -45,7 +45,7 @@ mix these types, contain objects, or contain only \code{null} stay lists.
 With \code{simplifyMatrix = TRUE}, arrays of equally long arrays of scalars of
 one type become a matrix, with one row per inner array. Deeper regular
 nestings become arrays of three or more dimensions. This reverses what
-\code{\link[jsonlite:fromJSON]{jsonlite::toJSON()}} writes for a matrix or an array.
+\code{\link[=toJSON]{toJSON()}} writes for a matrix or an array.
 
 With \code{simplifyDataFrame = TRUE}, an array of objects becomes a data frame
 when every field holds scalars of one type. Fields missing from a record
@@ -61,6 +61,6 @@ fromJSON('[{"id": 1, "name": "A"}, {"id": 2, "name": "B"}]')
 fromJSON('[{"id": 1}, {"id": 2}]', simplifyDataFrame = FALSE)
 }
 \seealso{
-\code{\link[jsonlite:fromJSON]{jsonlite::toJSON()}} for the reverse conversion, \code{\link[jsonlite:read_json]{jsonlite::read_json()}} to parse a
+\code{\link[=toJSON]{toJSON()}} for the reverse conversion, \code{\link[=read_json]{read_json()}} to parse a
 file.
 }

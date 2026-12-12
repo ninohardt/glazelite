@@ -10,13 +10,14 @@ Fast JSON reading and writing for R, built on the
 
 glazelite offers the familiar `toJSON()` / `fromJSON()` interface of
 [jsonlite](https://CRAN.R-project.org/package=jsonlite) for the common cases,
-with the encoding and parsing done by Glaze, a header-only C++23 library by
-Stephen Berry.
+combining direct-to-R C++23 serialization and parsing with the number, UTF-8
+and formatting primitives of Glaze, a header-only C++23 library by Stephen
+Berry.
 
 * **Familiar.** The function names and arguments of jsonlite, and the same
   JSON structure for vectors, arrays and data frames
   (see [A substitute for jsonlite](#a-substitute-for-jsonlite)).
-* **Fast.** Typically 5 to 10 times faster than jsonlite for vectors and data
+* **Fast.** Typically 15 to 30 times faster than jsonlite for vectors and data
   frames, and far more for nested lists (see [Performance](#performance)).
 * **Streams to disk.** `write_json()` and `stream_out()` write incrementally,
   so a document can be larger than a single R string, which is limited to 2 GB.
@@ -154,23 +155,23 @@ total
 
 ## Performance
 
-Median of seven runs in seconds on one Windows 10 machine (R 4.5.2, GCC 14.2,
-glazelite 0.1.2, yyjsonr 0.1.22, jsonlite 2.0.0), converting in memory with
+Milliseconds per call on one Windows 10 machine (R 4.5.2, GCC 14.2,
+glazelite 0.2.0, yyjsonr 0.1.22, jsonlite 2.0.0), converting in memory with
 `toJSON()` / `fromJSON()` and their counterparts. jsonlite was called with
 `digits = NA`. Treat the numbers as indicative only.
 
 | Task                            | glazelite | yyjsonr | jsonlite |
 |---------------------------------|----------:|--------:|---------:|
-| Write 1e6 doubles               |      0.09 |    0.07 |     0.86 |
-| Write 1000 x 1000 double matrix |      0.09 |    0.08 |     0.93 |
-| Write data frame, 2e5 rows x 6  |      0.17 |    0.11 |     0.81 |
-| Write nested list, 2e4 records  |      0.02 |    0.02 |     5.69 |
-| Read 1e6 doubles                |      0.08 |    0.03 |     0.94 |
-| Read data frame, 2e5 rows x 6   |      0.25 |    0.11 |     1.53 |
-| Read nested list, 2e4 records   |      0.04 |    0.01 |     0.30 |
+| Write 1e6 doubles               |        50 |      78 |      970 |
+| Write 1000 x 1000 double matrix |        51 |      78 |     1050 |
+| Write data frame, 2e5 rows x 6  |        55 |     113 |      800 |
+| Write nested list, 2e4 records  |        14 |      17 |     6550 |
+| Read 1e6 doubles                |        35 |      50 |     1080 |
+| Read data frame, 2e5 rows x 6   |        59 |     129 |     1680 |
+| Read nested list, 2e4 records   |        18 |      14 |      350 |
 
-[yyjsonr](https://CRAN.R-project.org/package=yyjsonr) is faster still,
-particularly for reading.
+[yyjsonr](https://CRAN.R-project.org/package=yyjsonr) is in the same range:
+glazelite is ahead in six of these seven tasks and behind in one.
 
 ## A substitute for jsonlite
 
@@ -194,7 +195,7 @@ Two defaults differ on purpose:
 * Missing and non-finite numbers are written as `null`. jsonlite writes the
   strings `"NA"`, `"NaN"` and `"Inf"`; `na = "string"` does the same here.
 
-yyjsonr, the fastest JSON package for R, makes a different trade-off: it has
+yyjsonr, another fast JSON package for R, makes a different trade-off: it has
 its own interface (`write_json_str()`, `read_json_str()`, options objects),
 and what it writes differs from jsonlite in places. With default options
 (jsonlite with `digits = NA`, yyjsonr 0.1.22):
@@ -241,13 +242,15 @@ still occupies R memory.
 
 ## Credits
 
-All JSON encoding and parsing is done by
-[Glaze](https://github.com/stephenberry/glaze), a header-only C++ library by
-Stephen Berry, licensed under the MIT license. Glaze in turn contains code
-from [fast_float](https://github.com/fastfloat/fast_float) (Daniel Lemire,
-João Paulo Magalhaes and contributors), [zmij](https://github.com/vitaut/zmij)
-(Victor Zverovich) and a constexpr xxh64 implementation (Daniel Kirchner).
-Copyright holders and licenses are listed in `inst/COPYRIGHTS`.
+glazelite builds its direct-to-R JSON reader and writer on the number
+formatting, number parsing, UTF-8 validation, escape and JSON formatting
+routines of [Glaze](https://github.com/stephenberry/glaze), a header-only C++
+library by Stephen Berry, licensed under the MIT license. Glaze in turn
+contains code from [fast_float](https://github.com/fastfloat/fast_float)
+(Daniel Lemire, João Paulo Magalhaes and contributors),
+[zmij](https://github.com/vitaut/zmij) (Victor Zverovich) and a constexpr
+xxh64 implementation (Daniel Kirchner). Copyright holders and licenses are
+listed in `inst/COPYRIGHTS`.
 
 The bundled Glaze headers are pinned to commit
 `c5ed7ddc249a2c3d15ede60f985adf447aa11ed3` under `inst/include/glaze`. Only

@@ -125,3 +125,9 @@ if (requireNamespace("jsonlite", quietly = TRUE)) {
                                                       dataframe = layout, digits = NA))))
   }
 }
+
+# Control characters in short and long strings must be validly escaped and round-trip
+ctrl <- "a\x01b\x1fc\bd\fe\nf\rg\th\"i\\j"
+stopifnot(validate(toJSON(ctrl)), identical(fromJSON(toJSON(ctrl)), ctrl))
+df_ctrl <- data.frame(id = 1:2, s = c(ctrl, "plain-ascii-123"), stringsAsFactors = FALSE)
+stopifnot(identical(fromJSON(toJSON(df_ctrl)), df_ctrl))

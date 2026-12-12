@@ -29,9 +29,10 @@ matrix, array or data frame for a JSON array; a length-one vector for a
 JSON scalar; and \code{NULL} for JSON \code{null}.
 }
 \description{
-This avoids loading the file as an R string, but the parsed R object still
-occupies memory. A JSON token longer than the native input window is not
-supported; use \code{\link[jsonlite:stream_in]{jsonlite::stream_in()}} for NDJSON records.
+Reads the file into native memory and parses it directly without loading it
+as an R string, so files larger than R's 2 GB string limit can be read as
+long as the file and the parsed R object fit in memory. Use \code{\link[=stream_in]{stream_in()}}
+with a \code{handler} to process large NDJSON files page by page.
 }
 \details{
 As in jsonlite, \code{read_json()} returns nested lists unless
@@ -45,6 +46,6 @@ read_json(path, simplifyVector = TRUE)
 unlink(path)
 }
 \seealso{
-\code{\link[jsonlite:read_json]{jsonlite::write_json()}} to write a JSON file, \code{\link[jsonlite:stream_in]{jsonlite::stream_in()}} for
+\code{\link[=write_json]{write_json()}} to write a JSON file, \code{\link[=stream_in]{stream_in()}} for
 newline-delimited JSON.
 }

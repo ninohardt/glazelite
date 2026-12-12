@@ -1,13 +1,22 @@
 #include "glazelite.h"
+#include <Rversion.h>
 
-#include <glaze/json.hpp>
-#include <glaze/core/istream_buffer.hpp>
+#include <glaze/core/read.hpp>
+#include <glaze/json/minify.hpp>
+#include <glaze/json/prettify.hpp>
+#include <glaze/util/glaze_fast_float.hpp>
+#include <glaze/util/parse.hpp>
 
+#include <algorithm>
+#include <bit>
 #include <climits>
 #include <cmath>
 #include <cstdint>
+#include <cstdlib>
 #include <cstring>
 #include <fstream>
+#include <iterator>
+#include <memory>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -16,138 +25,545 @@
 
 namespace {
 
-using json = glz::generic_i64;
-using array_t = json::array_t;
-using object_t = json::object_t;
-
-struct strict_opts : glz::opts {
-  bool validate_trailing_whitespace = true;
-};
-
-inline bool is_json_space(char c) {
-  return c == ' ' || c == '\t' || c == '\n' || c == '\r';
+inline bool is_json_space(char c) noexcept {
+  return glz::whitespace_table[static_cast<uint8_t>(c)];
 }
 
-inline bool is_r_int(int64_t v) { return v >= INT_MIN + 1LL && v <= INT_MAX; }
-
-SEXP mkchar(std::string_view s) {
-  if (s.size() > static_cast<size_t>(INT_MAX))
-    throw std::runtime_error("JSON string is too long for R");
-  // Rf_mkCharLenCE() would signal an R error for an embedded NUL.
-  if (!s.empty() && std::memchr(s.data(), 0, s.size()) != nullptr)
-    throw std::runtime_error("JSON strings containing \\u0000 cannot be represented in R");
-  return Rf_mkCharLenCE(s.data(), static_cast<int>(s.size()), CE_UTF8);
+inline bool is_r_int(int64_t v) noexcept {
+  return v >= INT_MIN + 1LL && v <= INT_MAX;
 }
 
-// The scalar types seen in an array or data-frame column. Arrays whose
-// non-null elements share one type become atomic vectors.
-struct scalar_types {
-  bool lgl = false, integer = false, real = false, str = false;
-
-  // Returns false for arrays and objects, which are not scalars.
-  bool add(const json& v) {
-    if (v.get_if<std::nullptr_t>()) return true;
-    if (v.get_if<bool>()) { lgl = true; return true; }
-    if (auto p = v.get_if<int64_t>()) {
-      if (is_r_int(*p)) integer = true; else real = true;
-      return true;
-    }
-    if (v.get_if<double>()) { real = true; return true; }
-    if (v.get_if<std::string>()) { str = true; return true; }
-    return false;
+// Fast non-cryptographic 64-bit hash for short string interning (<= 64 bytes).
+GLZ_ALWAYS_INLINE uint64_t fast_hash(const char* s, size_t n) noexcept {
+  uint64_t h = 0x9e3779b97f4a7c15ULL ^ (n * 0xbf58476d1ce4e5b9ULL);
+  size_t i = 0;
+  for (; i + 8 <= n; i += 8) {
+    uint64_t w;
+    std::memcpy(&w, s + i, 8);
+    h ^= w;
+    h *= 0x94d049bb133111ebULL;
+    h ^= h >> 31;
   }
-
-  bool any() const { return lgl || integer || real || str; }
-
-  // The R vector type holding these values, or NILSXP when they are mixed.
-  SEXPTYPE sexptype() const {
-    const bool number = integer || real;
-    if (lgl + number + str > 1) return NILSXP;
-    if (lgl) return LGLSXP;
-    if (str) return STRSXP;
-    if (real) return REALSXP;
-    if (integer) return INTSXP;
-    return LGLSXP;  // only nulls: a logical NA column
+  if (i < n) {
+    uint64_t tail = 0;
+    std::memcpy(&tail, s + i, n - i);
+    h ^= tail;
+    h *= 0x94d049bb133111ebULL;
+    h ^= h >> 31;
   }
-};
+  return h ? h : 1ULL;
+}
 
-// An R vector under construction, pre-filled with NA.
-struct column {
-  SEXP x = R_NilValue;
-  SEXPTYPE type = NILSXP;
-  int* ints = nullptr;
-  double* reals = nullptr;
-
-  // The caller must protect x, directly or through its container.
-  void attach(SEXP vec, R_xlen_t n) {
-    x = vec;
-    type = static_cast<SEXPTYPE>(TYPEOF(vec));
-    switch (type) {
-      case LGLSXP: ints = LOGICAL(x); for (R_xlen_t i = 0; i < n; ++i) ints[i] = NA_LOGICAL; break;
-      case INTSXP: ints = INTEGER(x); for (R_xlen_t i = 0; i < n; ++i) ints[i] = NA_INTEGER; break;
-      case REALSXP: reals = REAL(x); for (R_xlen_t i = 0; i < n; ++i) reals[i] = NA_REAL; break;
-      default: for (R_xlen_t i = 0; i < n; ++i) SET_STRING_ELT(x, i, NA_STRING);
-    }
-  }
-
-  // v is null or a scalar of the column's type.
-  void set(R_xlen_t i, const json& v) {
-    switch (type) {
-      case LGLSXP:
-        if (auto p = v.get_if<bool>()) ints[i] = *p ? 1 : 0;
-        break;
-      case INTSXP:
-        if (auto p = v.get_if<int64_t>()) ints[i] = static_cast<int>(*p);
-        break;
-      case REALSXP:
-        if (auto p = v.get_if<double>()) reals[i] = *p;
-        else if (auto q = v.get_if<int64_t>()) reals[i] = static_cast<double>(*q);
-        break;
-      default:
-        if (auto p = v.get_if<std::string>()) SET_STRING_ELT(x, i, mkchar(*p));
-    }
-  }
-};
-
-class converter {
+// Small direct-mapped cache of R CHARSXP objects for keys and repeated short
+// strings. All cached CHARSXPs live inside a single PROTECTed STRSXP, so R's
+// GC keeps them alive for the duration of one parse call.
+class charsxp_cache {
  public:
-  converter(bool simplify_vector, bool simplify_data_frame, bool simplify_matrix)
-      : vector_(simplify_vector), frame_(simplify_vector && simplify_data_frame),
-        matrix_(simplify_vector && simplify_matrix) {}
+  static constexpr size_t kSlots = 1024;
+  static constexpr size_t kMask = kSlots - 1;
+  static constexpr size_t kMaxCachedLen = 64;
 
-  SEXP value(const json& v, unsigned depth = 0) {
-    if (depth > 1000) throw std::runtime_error("JSON nesting is too deep");
-    if (v.get_if<std::nullptr_t>()) return R_NilValue;
-    if (auto p = v.get_if<bool>()) return Rf_ScalarLogical(*p);
-    if (auto p = v.get_if<int64_t>()) {
-      if (is_r_int(*p)) return Rf_ScalarInteger(static_cast<int>(*p));
-      return Rf_ScalarReal(static_cast<double>(*p));
-    }
-    if (auto p = v.get_if<double>()) return Rf_ScalarReal(*p);
-    if (auto p = v.get_if<std::string>()) return Rf_ScalarString(mkchar(*p));
-    if (auto p = v.get_if<array_t>()) return array(*p, depth);
-    if (auto p = v.get_if<object_t>()) return object(*p, depth);
-    throw std::runtime_error("unsupported Glaze JSON value");
+  charsxp_cache() {
+    vec_ = PROTECT(Rf_allocVector(STRSXP, static_cast<R_xlen_t>(kSlots)));
+    std::memset(hashes_, 0, sizeof(hashes_));
   }
 
-  SEXP array(const array_t& a, unsigned depth) {
-    if (a.size() > static_cast<size_t>(R_XLEN_T_MAX))
-      throw std::runtime_error("JSON array is too large for R");
-    const R_xlen_t n = static_cast<R_xlen_t>(a.size());
-    if (n > 0) {
-      SEXP out = R_NilValue;
-      if (a[0].get_if<object_t>()) {
-        if (frame_) out = frame(a);
-      } else if (a[0].get_if<array_t>()) {
-        if (matrix_) out = matrix(a);
-      } else if (vector_) {
-        out = atomic(a);
+  charsxp_cache(const charsxp_cache&) = delete;
+  charsxp_cache& operator=(const charsxp_cache&) = delete;
+
+  ~charsxp_cache() { UNPROTECT(1); }
+
+  GLZ_ALWAYS_INLINE SEXP intern(const char* s, size_t n) {
+    bool hit = false;
+    return intern_tracked(s, n, hit);
+  }
+
+  GLZ_ALWAYS_INLINE SEXP intern_tracked(const char* s, size_t n, bool& hit) {
+    if (n == 0) { hit = true; return R_BlankString; }
+    if (n > static_cast<size_t>(INT_MAX)) [[unlikely]]
+      throw std::runtime_error("JSON string is too long for R");
+    if (n <= kMaxCachedLen) [[likely]] {
+      const uint64_t h = fast_hash(s, n);
+      const size_t slot = static_cast<size_t>(h) & kMask;
+      if (hashes_[slot] == h && lens_[slot] == n &&
+          std::memcmp(ptrs_[slot], s, n) == 0) [[likely]] {
+        hit = true;
+        return sexps_[slot];
       }
-      if (out != R_NilValue) return out;
+      hit = false;
+      SEXP c = Rf_mkCharLenCE(s, static_cast<int>(n), CE_UTF8);
+      SET_STRING_ELT(vec_, static_cast<R_xlen_t>(slot), c);
+      hashes_[slot] = h;
+      lens_[slot] = static_cast<uint32_t>(n);
+      ptrs_[slot] = CHAR(c);
+      sexps_[slot] = c;
+      return c;
     }
+    hit = false;
+    return Rf_mkCharLenCE(s, static_cast<int>(n), CE_UTF8);
+  }
+
+  static GLZ_ALWAYS_INLINE SEXP mkchar_direct(const char* s, size_t n) {
+    if (n == 0) return R_BlankString;
+    if (n > static_cast<size_t>(INT_MAX)) [[unlikely]]
+      throw std::runtime_error("JSON string is too long for R");
+    return Rf_mkCharLenCE(s, static_cast<int>(n), CE_UTF8);
+  }
+
+ private:
+  SEXP vec_;
+  uint64_t hashes_[kSlots];
+  const char* ptrs_[kSlots];
+  uint32_t lens_[kSlots];
+  SEXP sexps_[kSlots];
+};
+
+// Direct-mapped cache of STRSXP `names` attributes for small JSON objects
+// (1..16 keys). Sharing an immutable STRSXP across homogeneous JSON records
+// relies on R's standard reference-counting copy-on-modify semantics via
+// Rf_setAttrib() and eliminates thousands of STRSXP allocations on nested lists.
+class names_cache {
+ public:
+  static constexpr size_t kSlots = 64;
+  static constexpr size_t kMask = kSlots - 1;
+  static constexpr size_t kMaxKeys = 16;
+
+  names_cache() {
+    holder_ = PROTECT(Rf_allocVector(VECSXP, static_cast<R_xlen_t>(kSlots)));
+    std::memset(hashes_, 0, sizeof(hashes_));
+    std::memset(lens_, 0, sizeof(lens_));
+  }
+
+  names_cache(const names_cache&) = delete;
+  names_cache& operator=(const names_cache&) = delete;
+
+  ~names_cache() { UNPROTECT(1); }
+
+  GLZ_ALWAYS_INLINE SEXP get_or_make(const SEXP* keys, size_t n) {
+    uint64_t h = 0x517cc1b727220a95ULL ^ n;
+    for (size_t i = 0; i < n; ++i) {
+      h ^= reinterpret_cast<uintptr_t>(keys[i]);
+      h *= 0x94d049bb133111ebULL;
+      h ^= h >> 31;
+    }
+    if (h == 0) h = 1;
+    const size_t slot = static_cast<size_t>(h) & kMask;
+    if (hashes_[slot] == h && lens_[slot] == n) [[likely]] {
+      const SEXP* cached = key_ptrs_[slot];
+      bool eq = true;
+      for (size_t i = 0; i < n; ++i) {
+        if (cached[i] != keys[i]) { eq = false; break; }
+      }
+      if (eq) [[likely]] return sexps_[slot];
+    }
+    SEXP names = Rf_allocVector(STRSXP, static_cast<R_xlen_t>(n));
+    for (size_t i = 0; i < n; ++i) {
+      SET_STRING_ELT(names, static_cast<R_xlen_t>(i), keys[i]);
+      key_ptrs_[slot][i] = keys[i];
+    }
+    SET_VECTOR_ELT(holder_, static_cast<R_xlen_t>(slot), names);
+    hashes_[slot] = h;
+    lens_[slot] = static_cast<uint8_t>(n);
+    sexps_[slot] = names;
+    return names;
+  }
+
+ private:
+  SEXP holder_;
+  uint64_t hashes_[kSlots];
+  uint8_t lens_[kSlots];
+  SEXP sexps_[kSlots];
+  SEXP key_ptrs_[kSlots][kMaxKeys];
+};
+
+// Reusable GC-protected stack of (key, value) SEXPs so building R lists and
+// objects needs only two PROTECT slots for the entire parse, regardless of
+// size or nesting depth, and allocates each final R vector at its exact size.
+class sexp_stack {
+ public:
+  sexp_stack() {
+    cap_ = 4096;
+    PROTECT_WITH_INDEX(vals_ = Rf_allocVector(VECSXP, cap_), &vals_idx_);
+    PROTECT_WITH_INDEX(keys_ = R_NilValue, &keys_idx_);
+  }
+
+  sexp_stack(const sexp_stack&) = delete;
+  sexp_stack& operator=(const sexp_stack&) = delete;
+
+  ~sexp_stack() { UNPROTECT(2); }
+
+  R_xlen_t sp() const noexcept { return sp_; }
+
+  void restore(R_xlen_t base) noexcept {
+    // Release references above base so intermediate objects can be collected.
+    for (R_xlen_t i = base; i < sp_; ++i) {
+      SET_VECTOR_ELT(vals_, i, R_NilValue);
+    }
+    sp_ = base;
+  }
+
+  // `v` (and `k`) are not yet reachable from a protected object when they are
+  // pushed, so they are protected while the stack allocates.
+  GLZ_ALWAYS_INLINE void push_val(SEXP v) {
+    if (sp_ == cap_) [[unlikely]] make_room(R_NilValue, v, false);
+    SET_VECTOR_ELT(vals_, sp_, v);
+    ++sp_;
+  }
+
+  GLZ_ALWAYS_INLINE void push_kv(SEXP k, SEXP v) {
+    if (sp_ == cap_ || keys_ == R_NilValue) [[unlikely]] make_room(k, v, true);
+    SET_STRING_ELT(keys_, sp_, k);
+    SET_VECTOR_ELT(vals_, sp_, v);
+    ++sp_;
+  }
+
+  GLZ_ALWAYS_INLINE void set_val(R_xlen_t idx, SEXP v) noexcept {
+    SET_VECTOR_ELT(vals_, idx, v);
+  }
+
+  GLZ_ALWAYS_INLINE SEXP key_at(R_xlen_t idx) const noexcept {
+    return STRING_ELT(keys_, idx);
+  }
+
+  GLZ_ALWAYS_INLINE SEXP val_at(R_xlen_t idx) const noexcept {
+    return VECTOR_ELT(vals_, idx);
+  }
+
+  // Pops [base, sp_) into a fresh VECSXP of exact length.
+  SEXP pop_list(R_xlen_t base) {
+    const R_xlen_t n = sp_ - base;
     SEXP out = PROTECT(Rf_allocVector(VECSXP, n));
     for (R_xlen_t i = 0; i < n; ++i) {
-      SET_VECTOR_ELT(out, i, value(a[static_cast<size_t>(i)], depth + 1));
+      SET_VECTOR_ELT(out, i, VECTOR_ELT(vals_, base + i));
+      SET_VECTOR_ELT(vals_, base + i, R_NilValue);
+    }
+    sp_ = base;
+    UNPROTECT(1);
+    return out;
+  }
+
+  // Pops [base, sp_) into a fresh named VECSXP using a shared/cached names STRSXP.
+  SEXP pop_object_with_names(R_xlen_t base, SEXP names) {
+    const R_xlen_t n = sp_ - base;
+    SEXP out = PROTECT(Rf_allocVector(VECSXP, n));
+    for (R_xlen_t i = 0; i < n; ++i) {
+      SET_VECTOR_ELT(out, i, VECTOR_ELT(vals_, base + i));
+      SET_VECTOR_ELT(vals_, base + i, R_NilValue);
+    }
+    Rf_setAttrib(out, R_NamesSymbol, names);
+    sp_ = base;
+    UNPROTECT(1);
+    return out;
+  }
+
+  // Pops [base, sp_) into a fresh named VECSXP of exact length.
+  SEXP pop_object(R_xlen_t base) {
+    const R_xlen_t n = sp_ - base;
+    SEXP out = PROTECT(Rf_allocVector(VECSXP, n));
+    SEXP names = PROTECT(Rf_allocVector(STRSXP, n));
+    for (R_xlen_t i = 0; i < n; ++i) {
+      SET_STRING_ELT(names, i, STRING_ELT(keys_, base + i));
+      SET_VECTOR_ELT(out, i, VECTOR_ELT(vals_, base + i));
+      SET_VECTOR_ELT(vals_, base + i, R_NilValue);
+    }
+    Rf_setAttrib(out, R_NamesSymbol, names);
+    sp_ = base;
+    UNPROTECT(2);
+    return out;
+  }
+
+ private:
+  void make_room(SEXP k, SEXP v, bool with_keys) {
+    PROTECT(k);
+    PROTECT(v);
+    if (sp_ == cap_) grow();
+    if (with_keys && keys_ == R_NilValue) ensure_keys();
+    UNPROTECT(2);
+  }
+
+  void ensure_keys() {
+    REPROTECT(keys_ = Rf_allocVector(STRSXP, cap_), keys_idx_);
+  }
+
+  void grow() {
+    if (cap_ > R_XLEN_T_MAX / 2)
+      throw std::runtime_error("JSON container is too large for R");
+    const R_xlen_t next = cap_ * 2;
+    REPROTECT(vals_ = Rf_xlengthgets(vals_, next), vals_idx_);
+    if (keys_ != R_NilValue) {
+      REPROTECT(keys_ = Rf_xlengthgets(keys_, next), keys_idx_);
+    }
+    cap_ = next;
+  }
+
+  SEXP vals_;
+  SEXP keys_;
+  PROTECT_INDEX vals_idx_;
+  PROTECT_INDEX keys_idx_;
+  R_xlen_t cap_ = 0;
+  R_xlen_t sp_ = 0;
+};
+
+struct stack_guard {
+  sexp_stack& s;
+  R_xlen_t base;
+  bool active = true;
+  stack_guard(sexp_stack& stack) noexcept : s(stack), base(stack.sp()) {}
+  void release() noexcept { active = false; }
+  ~stack_guard() { if (active) s.restore(base); }
+};
+
+// Growable GC-protected STRSXP for atomic string vectors and matrix strings.
+class protected_str_vec {
+ public:
+  explicit protected_str_vec(R_xlen_t initial_cap = 0) {
+    PROTECT_WITH_INDEX(vec_ = initial_cap > 0 ? Rf_allocVector(STRSXP, initial_cap) : R_NilValue,
+                       &idx_);
+    cap_ = initial_cap;
+  }
+
+  protected_str_vec(const protected_str_vec&) = delete;
+  protected_str_vec& operator=(const protected_str_vec&) = delete;
+
+  ~protected_str_vec() { UNPROTECT(1); }
+
+  void ensure(R_xlen_t need) {
+    if (need <= cap_) return;
+    R_xlen_t next = cap_ == 0 ? 16 : cap_;
+    while (next < need) {
+      if (next > R_XLEN_T_MAX / 2) { next = need; break; }
+      next *= 2;
+    }
+    if (vec_ == R_NilValue) {
+      REPROTECT(vec_ = Rf_allocVector(STRSXP, next), idx_);
+    } else {
+      REPROTECT(vec_ = Rf_xlengthgets(vec_, next), idx_);
+    }
+    cap_ = next;
+  }
+
+  // `s` may be a new CHARSXP that nothing else references yet.
+  GLZ_ALWAYS_INLINE void set(R_xlen_t i, SEXP s) {
+    if (i >= cap_) [[unlikely]] {
+      PROTECT(s);
+      ensure(i + 1);
+      UNPROTECT(1);
+    }
+    SET_STRING_ELT(vec_, i, s);
+  }
+
+  void fill_na(R_xlen_t from, R_xlen_t to) {
+    if (from >= to) return;
+    ensure(to);
+    for (R_xlen_t i = from; i < to; ++i) SET_STRING_ELT(vec_, i, NA_STRING);
+  }
+
+  SEXP finalize(R_xlen_t len) {
+    if (vec_ == R_NilValue) return Rf_allocVector(STRSXP, len);
+    if (cap_ == len) return vec_;
+    REPROTECT(vec_ = Rf_xlengthgets(vec_, len), idx_);
+    cap_ = len;
+    return vec_;
+  }
+
+  SEXP raw() const noexcept { return vec_; }
+
+ private:
+  SEXP vec_;
+  PROTECT_INDEX idx_;
+  R_xlen_t cap_ = 0;
+};
+
+// Uninitialized growable buffer for POD types (int, double), avoiding the
+// zero-fill cost of std::vector::resize() when writing directly via pointer.
+template <class T>
+class raw_vec {
+ public:
+  raw_vec() = default;
+  raw_vec(const raw_vec&) = delete;
+  raw_vec& operator=(const raw_vec&) = delete;
+  ~raw_vec() { std::free(data_); }
+
+  T* data() noexcept { return data_; }
+  const T* data() const noexcept { return data_; }
+  size_t size() const noexcept { return size_; }
+  size_t capacity() const noexcept { return cap_; }
+  void clear() noexcept { size_ = 0; }
+  void set_size(size_t n) noexcept { size_ = n; }
+
+  void reserve(size_t need) {
+    if (need <= cap_) return;
+    size_t next = cap_ ? cap_ : 16;
+    while (next < need) next *= 2;
+    T* p = static_cast<T*>(std::realloc(data_, next * sizeof(T)));
+    if (!p) throw std::bad_alloc();
+    data_ = p;
+    cap_ = next;
+  }
+
+  void assign(size_t n, T val) {
+    reserve(n);
+    for (size_t i = 0; i < n; ++i) data_[i] = val;
+    size_ = n;
+  }
+
+  GLZ_ALWAYS_INLINE void push_back(T val) {
+    if (size_ == cap_) [[unlikely]] reserve(cap_ ? cap_ * 2 : 16);
+    data_[size_++] = val;
+  }
+
+ private:
+  T* data_ = nullptr;
+  size_t size_ = 0;
+  size_t cap_ = 0;
+};
+
+// Zero-DOM single-pass JSON parser writing directly into R objects, built on
+// Glaze's fast_float, UTF-8 validation, and Unicode escape primitives.
+class direct_parser {
+ public:
+  direct_parser(bool simplify_vector, bool simplify_data_frame, bool simplify_matrix)
+      : vector_(simplify_vector),
+        frame_(simplify_vector && simplify_data_frame),
+        matrix_(simplify_vector && simplify_matrix) {}
+
+  SEXP parse_document(const char* data, size_t len) {
+    it_ = data;
+    end_ = data + len;
+    skip_ws();
+    if (it_ >= end_) throw std::runtime_error("invalid JSON input");
+    SEXP result = PROTECT(parse_value(0));
+    skip_ws();
+    if (it_ != end_) {
+      UNPROTECT(1);
+      throw std::runtime_error("invalid JSON input");
+    }
+    UNPROTECT(1);
+    return result;
+  }
+
+  struct line_rec {
+    const char* ptr;
+    size_t len;
+  };
+
+  // Parses NDJSON lines directly into a data frame, atomic vector, matrix, or
+  // list without constructing an intermediate DOM.
+  SEXP parse_ndjson(SEXP lines) {
+    const R_xlen_t nlines = XLENGTH(lines);
+    std::vector<line_rec> recs;
+    recs.reserve(static_cast<size_t>(nlines));
+    for (R_xlen_t i = 0; i < nlines; ++i) {
+      SEXP s = STRING_ELT(lines, i);
+      if (s == NA_STRING) continue;
+      if (Rf_getCharCE(s) == CE_BYTES)
+        throw std::runtime_error("strings with \"bytes\" encoding cannot be parsed as JSON");
+      const char* raw = CHAR(s);
+      const char* text = Rf_translateCharUTF8(s);
+      const size_t len = (text == raw) ? static_cast<size_t>(Rf_length(s)) : std::strlen(text);
+      const char* p = text;
+      const char* e = text + len;
+      while (p < e && is_json_space(*p)) ++p;
+      if (p == e) continue;
+      recs.push_back({p, static_cast<size_t>(e - p)});
+    }
+    return parse_ndjson_records(recs);
+  }
+
+  // Splits a mutable NDJSON file buffer in place and parses the records
+  // directly, without creating an R string per line. Lines end with LF, CR LF
+  // or a lone CR, which is how readLines() splits them. Every record is
+  // NUL-terminated, which the number parser relies on. A UTF-8 byte-order
+  // mark at the start of the file is skipped.
+  SEXP parse_ndjson_buffer(std::string& content) {
+    std::vector<line_rec> recs;
+    char* p = content.data();
+    char* const end = p + content.size();
+    if (end - p >= 3 && std::memcmp(p, "\xEF\xBB\xBF", 3) == 0) p += 3;
+    // Adds the line [first, last). `*last` is a line end or the terminator
+    // of the buffer, so it can be overwritten with NUL.
+    auto add_line = [&recs](char* first, char* last) {
+      *last = '\0';
+      while (first < last && is_json_space(*first)) ++first;
+      if (first < last) recs.push_back({first, static_cast<size_t>(last - first)});
+    };
+    // Most files have no CR at all: look once, not once per line.
+    const bool has_cr = p < end && std::memchr(p, '\r', static_cast<size_t>(end - p)) != nullptr;
+    while (p < end) {
+      char* nl = static_cast<char*>(std::memchr(p, '\n', static_cast<size_t>(end - p)));
+      char* const segment_end = nl ? nl : end;
+      char* start = p;
+      if (has_cr) {
+        while (char* cr = static_cast<char*>(
+                   std::memchr(start, '\r', static_cast<size_t>(segment_end - start)))) {
+          add_line(start, cr);
+          start = cr + 1;
+        }
+      }
+      add_line(start, segment_end);
+      p = nl ? (nl + 1) : end;
+    }
+    return parse_ndjson_records(recs);
+  }
+
+  SEXP parse_ndjson_records(const std::vector<line_rec>& recs) {
+    if (recs.empty()) return R_NilValue;
+
+    // Fast path: NDJSON of objects -> direct data frame.
+    if (frame_ && recs[0].ptr[0] == '{') {
+      SEXP df = parse_ndjson_frame(recs);
+      if (df != R_NilValue) return df;
+    }
+
+    // Fast path: NDJSON of scalars -> direct atomic vector.
+    if (vector_ && recs[0].ptr[0] != '{' && recs[0].ptr[0] != '[') {
+      SEXP vec = parse_ndjson_atomic(recs);
+      if (vec != R_NilValue) return vec;
+    }
+
+    // Fast path: NDJSON of arrays -> direct matrix.
+    if (matrix_ && recs[0].ptr[0] == '[' && all_valid(recs)) {
+      // Combine into a synthetic array buffer for matrix simplification. The
+      // records were validated one by one above: joined text can be a valid
+      // array even when single lines are not ("[1,2],[3" and "4]").
+      size_t total = 2;
+      for (const auto& r : recs) total += r.len + 1;
+      std::string joined;
+      joined.reserve(total);
+      joined.push_back('[');
+      for (size_t i = 0; i < recs.size(); ++i) {
+        if (i) joined.push_back(',');
+        joined.append(recs[i].ptr, recs[i].len);
+      }
+      joined.push_back(']');
+      it_ = joined.data();
+      end_ = it_ + joined.size();
+      ++it_;  // past '['
+      SEXP m = parse_matrix(joined.data(), 0);
+      if (m != R_NilValue && it_ == end_) return m;
+    }
+
+    // Generic fallback: parse each record into a VECSXP list.
+    const size_t n = recs.size();
+    SEXP out = PROTECT(Rf_allocVector(VECSXP, static_cast<R_xlen_t>(n)));
+    for (size_t i = 0; i < n; ++i) {
+      it_ = recs[i].ptr;
+      end_ = it_ + recs[i].len;
+      try {
+        SEXP v = parse_value(1);
+        skip_ws();
+        if (it_ != end_) throw std::runtime_error("trailing");
+        SET_VECTOR_ELT(out, static_cast<R_xlen_t>(i), v);
+      } catch (const glazelite::interrupted&) {
+        UNPROTECT(1);
+        throw;
+      } catch (const std::runtime_error& e) {
+        UNPROTECT(1);
+        if (std::strstr(e.what(), "\\u0000") || std::strstr(e.what(), "too deep") ||
+            std::strstr(e.what(), "too long"))
+          throw;
+        throw std::runtime_error("invalid JSON in record " + std::to_string(i + 1));
+      }
       tick();
     }
     UNPROTECT(1);
@@ -155,197 +571,1881 @@ class converter {
   }
 
  private:
+  template <class Records> static bool all_valid(const Records& recs);
+
   bool vector_;
   bool frame_;
   bool matrix_;
+  const char* it_ = nullptr;
+  const char* end_ = nullptr;
   size_t ticks_ = 0;
+  std::string str_buf_;
+  raw_vec<int> tmp_ints_;
+  raw_vec<double> tmp_reals_;
+  charsxp_cache cache_;
+  names_cache names_cache_;
+  sexp_stack stack_;
 
-  void tick() {
+  GLZ_ALWAYS_INLINE void tick() {
     if ((++ticks_ & 65535) == 0) glazelite::check_interrupt();
   }
 
-  SEXP object(const object_t& o, unsigned depth) {
-    if (o.size() > static_cast<size_t>(R_XLEN_T_MAX))
-      throw std::runtime_error("JSON object is too large for R");
-    const R_xlen_t n = static_cast<R_xlen_t>(o.size());
-    SEXP out = PROTECT(Rf_allocVector(VECSXP, n));
-    SEXP names = PROTECT(Rf_allocVector(STRSXP, n));
-    R_xlen_t i = 0;
-    for (const auto& [key, item] : o) {
-      SET_STRING_ELT(names, i, mkchar(key));
-      SET_VECTOR_ELT(out, i, value(item, depth + 1));
-      ++i;
-      tick();
-    }
-    Rf_setAttrib(out, R_NamesSymbol, names);
-    UNPROTECT(2);
-    return out;
+  GLZ_ALWAYS_INLINE void skip_ws() noexcept {
+    if (it_ < end_ && !glz::whitespace_table[static_cast<uint8_t>(*it_)]) [[likely]] return;
+    while (it_ < end_ && glz::whitespace_table[static_cast<uint8_t>(*it_)]) ++it_;
   }
 
-  // An array of scalars of one type becomes an atomic vector, with NA for
-  // null. Returns R_NilValue when the array does not qualify.
-  SEXP atomic(const array_t& a) {
-    scalar_types types;
-    for (const json& v : a) {
-      if (!types.add(v)) return R_NilValue;
-    }
-    if (!types.any()) return R_NilValue;  // only nulls: keep a list of NULL
-    const SEXPTYPE type = types.sexptype();
-    if (type == NILSXP) return R_NilValue;
-    const R_xlen_t n = static_cast<R_xlen_t>(a.size());
-    SEXP out = PROTECT(Rf_allocVector(type, n));
-    column col;
-    col.attach(out, n);
-    for (R_xlen_t i = 0; i < n; ++i) {
-      col.set(i, a[static_cast<size_t>(i)]);
-      tick();
-    }
-    UNPROTECT(1);
-    return out;
+  [[noreturn]] static void syntax_error() {
+    throw std::runtime_error("invalid JSON input");
   }
 
-  // A regular nesting of arrays whose innermost elements are scalars of one
-  // type becomes a matrix or a higher-dimensional array. The outermost JSON
-  // array runs along the first dimension, which is how toJSON() writes
-  // arrays. Returns R_NilValue when the array does not qualify.
-  SEXP matrix(const array_t& a) {
-    std::vector<size_t> dims;
-    const array_t* level = &a;
+  // Parses a JSON string starting at *it_ == '"'.
+  // Sets `out` to the unescaped UTF-8 view (either directly inside the input
+  // buffer when no escapes exist, or inside `str_buf_`) and `was_raw` to true
+  // when no backslash escape was present.
+  GLZ_ALWAYS_INLINE void parse_string(std::string_view& out, bool& was_raw) {
+    ++it_;  // skip opening '"'
+    const char* const start = it_;
+
+    // Fast SWAR scan for printable ASCII without '"', '\\', control chars, or
+    // non-ASCII bytes. Handles 99%+ of keys and strings with zero copying.
+    while (end_ - it_ >= 8) {
+      uint64_t w;
+      std::memcpy(&w, it_, 8);
+      if (w & 0x8080808080808080ULL) [[unlikely]] break;
+      const uint64_t ctrl = ~(w + 0x6060606060606060ULL) & 0x8080808080808080ULL;
+      const uint64_t q = w ^ 0x2222222222222222ULL;
+      const uint64_t quote = (q - 0x0101010101010101ULL) & ~q & 0x8080808080808080ULL;
+      const uint64_t b = w ^ 0x5C5C5C5C5C5C5C5CULL;
+      const uint64_t bslash = (b - 0x0101010101010101ULL) & ~b & 0x8080808080808080ULL;
+      const uint64_t mask = ctrl | quote | bslash;
+      if (!mask) {
+        it_ += 8;
+        continue;
+      }
+      if constexpr (std::endian::native == std::endian::little) {
+        it_ += (std::countr_zero(mask) >> 3);
+      } else {
+        it_ += (std::countl_zero(mask) >> 3);
+      }
+      if (*it_ == '"') [[likely]] {
+        out = std::string_view(start, static_cast<size_t>(it_ - start));
+        was_raw = true;
+        ++it_;
+        return;
+      }
+      break;
+    }
+
+    // Byte tail or non-ASCII / escape slow path.
+    while (it_ < end_) {
+      const unsigned char c = static_cast<unsigned char>(*it_);
+      if (c == '"') [[likely]] {
+        out = std::string_view(start, static_cast<size_t>(it_ - start));
+        was_raw = true;
+        ++it_;
+        return;
+      }
+      if (c == '\\' || c >= 0x80) [[unlikely]] {
+        parse_string_slow(start, out, was_raw);
+        return;
+      }
+      if (c < 0x20) [[unlikely]] syntax_error();
+      ++it_;
+    }
+    syntax_error();
+  }
+
+  void parse_string_slow(const char* start, std::string_view& out, bool& was_raw) {
+    // If we stopped on non-ASCII (not '\\'), scan for '"' or '\\' first so
+    // unescaped UTF-8 strings still stay zero-copy!
+    if (*it_ != '\\') {
+      while (it_ < end_) {
+        const unsigned char c = static_cast<unsigned char>(*it_);
+        if (c == '"') {
+          const size_t n = static_cast<size_t>(it_ - start);
+          if (!glz::validate_utf8(start, n)) syntax_error();
+          out = std::string_view(start, n);
+          was_raw = true;
+          ++it_;
+          return;
+        }
+        if (c == '\\') break;
+        if (c < 0x20) syntax_error();
+        ++it_;
+      }
+      if (it_ >= end_) syntax_error();
+    }
+
+    // Contains at least one escape: decode into str_buf_.
+    was_raw = false;
+    str_buf_.clear();
+    const char* seg_start = start;
+    bool seg_non_ascii = false;
+    // Check if prefix [start, it_) had non-ASCII bytes.
+    for (const char* p = start; p < it_; ++p) {
+      if (static_cast<unsigned char>(*p) >= 0x80) { seg_non_ascii = true; break; }
+    }
+
+    while (it_ < end_) {
+      const unsigned char c = static_cast<unsigned char>(*it_);
+      if (c == '"') {
+        if (it_ > seg_start) {
+          const size_t n = static_cast<size_t>(it_ - seg_start);
+          if (seg_non_ascii && !glz::validate_utf8(seg_start, n)) syntax_error();
+          str_buf_.append(seg_start, n);
+        }
+        ++it_;
+        out = str_buf_;
+        return;
+      }
+      if (c == '\\') {
+        if (it_ > seg_start) {
+          const size_t n = static_cast<size_t>(it_ - seg_start);
+          if (seg_non_ascii && !glz::validate_utf8(seg_start, n)) syntax_error();
+          str_buf_.append(seg_start, n);
+        }
+        ++it_;
+        if (it_ >= end_) syntax_error();
+        const unsigned char esc = static_cast<unsigned char>(*it_);
+        if (esc == 'u') {
+          ++it_;
+          char utf8[4];
+          char* dst = utf8;
+          const auto decoded = glz::handle_unicode_code_point(it_, dst, end_);
+          if (decoded.written == 0) syntax_error();
+          if (decoded.written == 1 && utf8[0] == '\0')
+            throw std::runtime_error("JSON strings containing \\u0000 cannot be represented in R");
+          str_buf_.append(utf8, decoded.written);
+        } else {
+          const char mapped = glz::char_unescape_table[esc];
+          if (mapped == 0) syntax_error();
+          str_buf_.push_back(mapped);
+          ++it_;
+        }
+        seg_start = it_;
+        seg_non_ascii = false;
+        continue;
+      }
+      if (c < 0x20) syntax_error();
+      if (c >= 0x80) seg_non_ascii = true;
+      ++it_;
+    }
+    syntax_error();
+  }
+
+  // Matches literal "true", "false", "null".
+  GLZ_ALWAYS_INLINE void match_true() {
+    if (end_ - it_ < 4 || std::memcmp(it_, "true", 4) != 0) [[unlikely]] syntax_error();
+    it_ += 4;
+  }
+  GLZ_ALWAYS_INLINE void match_false() {
+    if (end_ - it_ < 5 || std::memcmp(it_, "false", 5) != 0) [[unlikely]] syntax_error();
+    it_ += 5;
+  }
+  GLZ_ALWAYS_INLINE void match_null() {
+    if (end_ - it_ < 4 || std::memcmp(it_, "null", 4) != 0) [[unlikely]] syntax_error();
+    it_ += 4;
+  }
+
+  enum class num_status : uint8_t { err, integer, real };
+
+  // Fast double parser using Glaze's null-terminated fast_float adapter.
+  // All inputs (R CHARSXP, std::string file buffer) are NUL-terminated at end_.
+  GLZ_ALWAYS_INLINE bool parse_double_fast(double& out) noexcept {
+    const auto res = glz::from_chars<true>(it_, end_, out);
+    if (res.ec != std::errc{} || res.ptr > end_) [[unlikely]] return false;
+    it_ = res.ptr;
+    return true;
+  }
+
+  // Fast integer parser. Returns integer if it's a valid JSON integer fitting
+  // R's int range [INT_MIN+1, INT_MAX]; returns real (without advancing it_)
+  // if decimal/exponent/out-of-range; returns err on malformed JSON number.
+  GLZ_ALWAYS_INLINE num_status try_parse_int(int& out) noexcept {
+    const char* p = it_;
+    bool neg = false;
+    if (p < end_ && *p == '-') {
+      neg = true;
+      ++p;
+    }
+    if (p >= end_) return num_status::err;
+    const unsigned char d0 = static_cast<unsigned char>(*p - '0');
+    if (d0 > 9) return num_status::err;
+    ++p;
+    uint64_t val = d0;
+    if (d0 == 0) {
+      if (p < end_ && static_cast<unsigned char>(*p - '0') <= 9) return num_status::err;
+    } else {
+      while (p < end_) {
+        const unsigned char d = static_cast<unsigned char>(*p - '0');
+        if (d > 9) break;
+        val = val * 10 + d;
+        ++p;
+        if (val > static_cast<uint64_t>(INT_MAX)) return num_status::real;
+      }
+    }
+    if (p < end_ && (*p == '.' || *p == 'e' || *p == 'E')) {
+      return num_status::real;
+    }
+    out = neg ? -static_cast<int>(val) : static_cast<int>(val);
+    it_ = p;
+    return num_status::integer;
+  }
+
+  // Parses any JSON number as either R int or double, matching Glaze's
+  // generic_i64 rules (including integer exponents like 1e2 -> 100L).
+  GLZ_ALWAYS_INLINE num_status parse_number(int& out_int, double& out_dbl) noexcept {
+    const num_status st = try_parse_int(out_int);
+    if (st == num_status::integer) [[likely]] return num_status::integer;
+    if (st == num_status::err) [[unlikely]] return num_status::err;
+
+    // Check for integer with non-negative exponent (e.g. 1e2 -> 100L) when no '.'.
+    const char* const start = it_;
+    if (!parse_double_fast(out_dbl)) [[unlikely]] return num_status::err;
+    // If the token contained no '.' and has an exact R integer value, match
+    // glz::generic_i64 (which parses `1e2` as int64_t, while `1.0` stays double).
+    const char* const stop = it_;
+    bool has_dot = false;
+    bool has_exp = false;
+    for (const char* q = start; q < stop; ++q) {
+      if (*q == '.') { has_dot = true; break; }
+      if (*q == 'e' || *q == 'E') has_exp = true;
+    }
+    if (!has_dot && has_exp) {
+      if (out_dbl >= static_cast<double>(INT_MIN + 1) &&
+          out_dbl <= static_cast<double>(INT_MAX) &&
+          std::trunc(out_dbl) == out_dbl) {
+        // Only treat positive/zero exponent as integer (1e-2 has fractional value,
+        // 100e-2 has negative exponent which glz::atoi rejects -> double).
+        const char* epos = start;
+        while (epos < stop && *epos != 'e' && *epos != 'E') ++epos;
+        if (epos + 1 < stop && epos[1] != '-') {
+          out_int = static_cast<int>(out_dbl);
+          return num_status::integer;
+        }
+      }
+    }
+    return num_status::real;
+  }
+
+  SEXP parse_value(unsigned depth) {
+    if (depth > 1000) throw std::runtime_error("JSON nesting is too deep");
+    skip_ws();
+    if (it_ >= end_) syntax_error();
+    switch (*it_) {
+      case '"': {
+        std::string_view sv;
+        bool raw;
+        parse_string(sv, raw);
+        return Rf_ScalarString(cache_.intern(sv.data(), sv.size()));
+      }
+      case '{': return parse_object(depth);
+      case '[': return parse_array(depth);
+      case 't': match_true(); return Rf_ScalarLogical(1);
+      case 'f': match_false(); return Rf_ScalarLogical(0);
+      case 'n': match_null(); return R_NilValue;
+      case '-':
+      case '0': case '1': case '2': case '3': case '4':
+      case '5': case '6': case '7': case '8': case '9': {
+        int iv = 0;
+        double dv = 0.0;
+        const num_status st = parse_number(iv, dv);
+        if (st == num_status::integer) return Rf_ScalarInteger(iv);
+        if (st == num_status::real) return Rf_ScalarReal(dv);
+        syntax_error();
+      }
+      default:
+        syntax_error();
+    }
+  }
+
+  SEXP parse_object(unsigned depth) {
+    ++it_;  // skip '{'
+    if (it_ >= end_) syntax_error();
+    if (*it_ != '"') {
+      skip_ws();
+      if (it_ >= end_) syntax_error();
+      if (*it_ == '}') {
+        ++it_;
+        SEXP out = PROTECT(Rf_allocVector(VECSXP, 0));
+        SEXP names = PROTECT(Rf_allocVector(STRSXP, 0));
+        Rf_setAttrib(out, R_NamesSymbol, names);
+        UNPROTECT(2);
+        return out;
+      }
+    }
+
+    stack_guard guard(stack_);
+    const R_xlen_t base = guard.base;
+    // Every key is pushed onto the protected stack before its value is
+    // parsed: parsing the value allocates, and nothing else keeps a new key
+    // alive (the string cache is direct-mapped and may drop it). The first 16
+    // keys are also kept here, for duplicate detection without hashing and
+    // for sharing the names vector through names_cache_.
+    SEXP local_keys[names_cache::kMaxKeys];
+    size_t local_len = 0;
+    std::unique_ptr<std::unordered_map<SEXP, R_xlen_t>> key_index;
+
     for (;;) {
-      if (level->empty() || level->size() > static_cast<size_t>(INT_MAX) ||
-          dims.size() >= 64) return R_NilValue;
-      dims.push_back(level->size());
-      const array_t* next = (*level)[0].get_if<array_t>();
-      if (next == nullptr) break;
-      level = next;
+      if (it_ >= end_ || *it_ != '"') {
+        skip_ws();
+        if (it_ >= end_ || *it_ != '"') syntax_error();
+      }
+      std::string_view ksv;
+      bool raw;
+      parse_string(ksv, raw);
+      SEXP ksexp = cache_.intern(ksv.data(), ksv.size());
+
+      // The slot of this key: an existing one when the key repeats (the last
+      // value wins), otherwise a new one. No R allocation may happen between
+      // intern() above and push_kv() below.
+      R_xlen_t slot = -1;
+      if (!key_index) [[likely]] {
+        for (size_t j = 0; j < local_len; ++j) {
+          if (local_keys[j] == ksexp) { slot = base + static_cast<R_xlen_t>(j); break; }
+        }
+        if (slot < 0) {
+          if (local_len < names_cache::kMaxKeys) [[likely]] {
+            local_keys[local_len++] = ksexp;
+          } else {
+            // More than 16 keys: index them by pointer from here on.
+            key_index = std::make_unique<std::unordered_map<SEXP, R_xlen_t>>();
+            key_index->reserve(64);
+            for (size_t j = 0; j < local_len; ++j) {
+              key_index->emplace(local_keys[j], base + static_cast<R_xlen_t>(j));
+            }
+          }
+        }
+      } else {
+        auto found = key_index->find(ksexp);
+        if (found != key_index->end()) slot = found->second;
+      }
+      if (slot < 0) {
+        slot = stack_.sp();
+        if (key_index) key_index->emplace(ksexp, slot);
+        stack_.push_kv(ksexp, R_NilValue);
+      }
+
+      if (it_ < end_ && *it_ == ':') [[likely]] {
+        ++it_;
+      } else {
+        skip_ws();
+        if (it_ >= end_ || *it_ != ':') syntax_error();
+        ++it_;
+      }
+
+      stack_.set_val(slot, parse_value(depth + 1));
+
+      tick();
+      if (it_ < end_ && *it_ == ',') [[likely]] { ++it_; continue; }
+      if (it_ < end_ && *it_ == '}') { ++it_; break; }
+      skip_ws();
+      if (it_ >= end_) syntax_error();
+      if (*it_ == ',') { ++it_; continue; }
+      if (*it_ == '}') { ++it_; break; }
+      syntax_error();
     }
-    if (dims.size() < 2) return R_NilValue;
-    scalar_types types;
-    if (!regular(a, dims, 0, types) || !types.any()) return R_NilValue;
-    const SEXPTYPE type = types.sexptype();
-    if (type == NILSXP) return R_NilValue;
-    R_xlen_t total = 1;
-    for (size_t d : dims) {
-      if (total > R_XLEN_T_MAX / static_cast<R_xlen_t>(d)) return R_NilValue;
-      total *= static_cast<R_xlen_t>(d);
+
+    guard.release();
+    if (!key_index) [[likely]] {
+      SEXP names = names_cache_.get_or_make(local_keys, local_len);
+      return stack_.pop_object_with_names(base, names);
     }
-    SEXP out = PROTECT(Rf_allocVector(type, total));
-    column col;
-    col.attach(out, total);
-    fill(a, dims, 0, 0, 1, col);
-    SEXP dim = PROTECT(Rf_allocVector(INTSXP, static_cast<R_xlen_t>(dims.size())));
-    for (size_t i = 0; i < dims.size(); ++i) INTEGER(dim)[i] = static_cast<int>(dims[i]);
+    return stack_.pop_object(base);
+  }
+
+  SEXP parse_array(unsigned depth) {
+    const char* const array_start = it_;
+    ++it_;  // skip '['
+    skip_ws();
+    if (it_ >= end_) syntax_error();
+    if (*it_ == ']') {
+      ++it_;
+      return Rf_allocVector(VECSXP, 0);
+    }
+
+    if (vector_) {
+      SEXP specialized = R_NilValue;
+      const char first = *it_;
+      if (first == '{') {
+        if (frame_) specialized = parse_data_frame(array_start, depth);
+      } else if (first == '[') {
+        if (matrix_) specialized = parse_matrix(array_start, depth);
+      } else {
+        specialized = parse_atomic_array(array_start, depth);
+      }
+      if (specialized != R_NilValue) return specialized;
+      // Rewind to immediately after '[' and parse as generic list.
+      it_ = array_start + 1;
+    }
+
+    return parse_generic_list(depth);
+  }
+
+  SEXP parse_generic_list(unsigned depth) {
+    stack_guard guard(stack_);
+    const R_xlen_t base = guard.base;
+    for (;;) {
+      SEXP val = parse_value(depth + 1);
+      stack_.push_val(val);
+      tick();
+      skip_ws();
+      if (it_ >= end_) syntax_error();
+      if (*it_ == ',') { ++it_; continue; }
+      if (*it_ == ']') { ++it_; break; }
+      syntax_error();
+    }
+    guard.release();
+    return stack_.pop_list(base);
+  }
+
+  // -------------------------------------------------------------------------
+  // Direct Atomic Vector Parser: [1.5, 2.5, ...] / [1, 2, ...] / ["a", ...]
+  // -------------------------------------------------------------------------
+  SEXP parse_atomic_array(const char* /*array_start*/, unsigned depth) {
+    if (depth + 1 > 1000) return R_NilValue;
+    enum class mode : uint8_t { all_null, integer, real, lgl, str };
+    mode m = mode::all_null;
+    size_t null_count = 0;
+
+    // Reuse member buffers across nested arrays to avoid per-array malloc/free
+    // (safe because parse_atomic_array never recurses).
+    raw_vec<int>& ints = tmp_ints_;
+    raw_vec<double>& reals = tmp_reals_;
+    ints.clear();
+    reals.clear();
+    std::unique_ptr<protected_str_vec> strs;
+    R_xlen_t str_len = 0;
+
+    const size_t top_hint = (depth == 0 && end_ > it_)
+        ? std::min<size_t>(static_cast<size_t>(end_ - it_) / 12u + 16u, 2097152u)
+        : 16u;
+
+    // Phase 1: determine initial non-null scalar type.
+    for (;;) {
+      skip_ws();
+      if (it_ >= end_) return R_NilValue;
+      const char c = *it_;
+      if (c == 'n') {
+        if (end_ - it_ < 4 || std::memcmp(it_, "null", 4) != 0) return R_NilValue;
+        it_ += 4;
+        ++null_count;
+      } else if (c == '-' || (c >= '0' && c <= '9')) {
+        int iv = 0;
+        double dv = 0.0;
+        const num_status st = parse_number(iv, dv);
+        if (st == num_status::err) return R_NilValue;
+        if (st == num_status::integer) {
+          m = mode::integer;
+          if (ints.capacity() < top_hint) ints.reserve(std::max<size_t>(top_hint, null_count + 1));
+          ints.assign(null_count, NA_INTEGER);
+          ints.push_back(iv);
+        } else {
+          m = mode::real;
+          if (reals.capacity() < top_hint) reals.reserve(std::max<size_t>(top_hint, null_count + 1));
+          reals.assign(null_count, NA_REAL);
+          reals.push_back(dv);
+        }
+        break;
+      } else if (c == 't' || c == 'f') {
+        bool bv;
+        if (c == 't') {
+          if (end_ - it_ < 4 || std::memcmp(it_, "true", 4) != 0) return R_NilValue;
+          it_ += 4;
+          bv = true;
+        } else {
+          if (end_ - it_ < 5 || std::memcmp(it_, "false", 5) != 0) return R_NilValue;
+          it_ += 5;
+          bv = false;
+        }
+        m = mode::lgl;
+        if (ints.capacity() < top_hint) ints.reserve(std::max<size_t>(top_hint, null_count + 1));
+        ints.assign(null_count, NA_LOGICAL);
+        ints.push_back(bv ? 1 : 0);
+        break;
+      } else if (c == '"') {
+        std::string_view sv;
+        bool raw;
+        parse_string(sv, raw);
+        m = mode::str;
+        strs = std::make_unique<protected_str_vec>(
+            static_cast<R_xlen_t>(std::max<size_t>(top_hint, null_count + 1)));
+        strs->fill_na(0, static_cast<R_xlen_t>(null_count));
+        strs->set(static_cast<R_xlen_t>(null_count), cache_.intern(sv.data(), sv.size()));
+        str_len = static_cast<R_xlen_t>(null_count + 1);
+        break;
+      } else {
+        return R_NilValue;
+      }
+
+      if (it_ < end_ && *it_ == ',') [[likely]] { ++it_; continue; }
+      if (it_ < end_ && *it_ == ']') return R_NilValue;
+      skip_ws();
+      if (it_ >= end_) return R_NilValue;
+      if (*it_ == ',') { ++it_; continue; }
+      if (*it_ == ']') {
+        // Array of only nulls stays a list of NULL.
+        return R_NilValue;
+      }
+      return R_NilValue;
+    }
+
+    // Consume separator after an element (fast path for compact JSON).
+    auto next_elem = [&]() -> int {
+      if (it_ < end_) [[likely]] {
+        if (*it_ == ',') [[likely]] { ++it_; return 1; }
+        if (*it_ == ']') { ++it_; return 0; }
+      }
+      skip_ws();
+      if (it_ >= end_) return -1;
+      if (*it_ == ',') { ++it_; return 1; }
+      if (*it_ == ']') { ++it_; return 0; }
+      return -1;
+    };
+
+    int cont = next_elem();
+    if (cont < 0) return R_NilValue;
+
+    // Tight specialized inner loop per type!
+    if (m == mode::integer && cont > 0) {
+      for (;;) {
+        if (it_ >= end_) return R_NilValue;
+        char c = *it_;
+        if (glz::whitespace_table[static_cast<uint8_t>(c)]) [[unlikely]] {
+          skip_ws();
+          if (it_ >= end_) return R_NilValue;
+          c = *it_;
+        }
+        if (c == '-' || (c >= '0' && c <= '9')) [[likely]] {
+          int iv = 0;
+          const num_status st = try_parse_int(iv);
+          if (st == num_status::integer) [[likely]] {
+            ints.push_back(iv);
+          } else if (st == num_status::real) {
+            double dv = 0.0;
+            const num_status st2 = parse_number(iv, dv);
+            if (st2 == num_status::integer) {
+              ints.push_back(iv);
+            } else if (st2 == num_status::real) {
+              // Promote INT -> REAL in place and jump into the REAL loop.
+              m = mode::real;
+              reals.reserve(std::max<size_t>(ints.size() * 2, top_hint));
+              const int* ip = ints.data();
+              double* rp = reals.data();
+              const size_t n_int = ints.size();
+              for (size_t i = 0; i < n_int; ++i)
+                rp[i] = ip[i] == NA_INTEGER ? NA_REAL : static_cast<double>(ip[i]);
+              reals.set_size(n_int);
+              ints.clear();
+              reals.push_back(dv);
+              cont = next_elem();
+              if (cont < 0) return R_NilValue;
+              break;
+            } else {
+              return R_NilValue;
+            }
+          } else {
+            return R_NilValue;
+          }
+        } else if (c == 'n') {
+          if (end_ - it_ < 4 || std::memcmp(it_, "null", 4) != 0) return R_NilValue;
+          it_ += 4;
+          ints.push_back(NA_INTEGER);
+        } else {
+          return R_NilValue;
+        }
+        tick();
+        cont = next_elem();
+        if (cont <= 0) {
+          if (cont < 0) return R_NilValue;
+          break;
+        }
+      }
+    }
+
+    if (m == mode::real && cont > 0) {
+      // Keep cursor and buffer bounds in local registers for maximum throughput.
+      const char* p = it_;
+      const char* const e = end_;
+      size_t count = reals.size();
+      double* dst = reals.data();
+      size_t cap = reals.capacity();
+      for (;;) {
+        if (count == cap) [[unlikely]] {
+          reals.reserve(cap ? cap * 2 : 16);
+          dst = reals.data();
+          cap = reals.capacity();
+        }
+        if ((count & 65535) == 0) [[unlikely]] glazelite::check_interrupt();
+        char c = *p;
+        if (glz::whitespace_table[static_cast<uint8_t>(c)]) [[unlikely]] {
+          do { ++p; } while (p < e && glz::whitespace_table[static_cast<uint8_t>(*p)]);
+          if (p >= e) { it_ = p; return R_NilValue; }
+          c = *p;
+        }
+        if (c == '-' || (c >= '0' && c <= '9')) [[likely]] {
+          double dv = 0.0;
+          const auto res = glz::from_chars<true>(p, e, dv);
+          if (res.ec != std::errc{} || res.ptr > e) [[unlikely]] { it_ = p; return R_NilValue; }
+          p = res.ptr;
+          dst[count++] = dv;
+        } else if (c == 'n') {
+          if (e - p < 4 || std::memcmp(p, "null", 4) != 0) { it_ = p; return R_NilValue; }
+          p += 4;
+          dst[count++] = NA_REAL;
+        } else {
+          it_ = p;
+          return R_NilValue;
+        }
+        if (*p == ',') [[likely]] { ++p; continue; }
+        if (*p == ']') { ++p; break; }
+        while (p < e && glz::whitespace_table[static_cast<uint8_t>(*p)]) ++p;
+        if (p >= e) { it_ = p; return R_NilValue; }
+        if (*p == ',') { ++p; continue; }
+        if (*p == ']') { ++p; break; }
+        it_ = p;
+        return R_NilValue;
+      }
+      it_ = p;
+      reals.set_size(count);
+    }
+
+    if (m == mode::lgl && cont > 0) {
+      for (;;) {
+        skip_ws();
+        if (it_ >= end_) return R_NilValue;
+        const char c = *it_;
+        if (c == 't') {
+          if (end_ - it_ < 4 || std::memcmp(it_, "true", 4) != 0) return R_NilValue;
+          it_ += 4;
+          ints.push_back(1);
+        } else if (c == 'f') {
+          if (end_ - it_ < 5 || std::memcmp(it_, "false", 5) != 0) return R_NilValue;
+          it_ += 5;
+          ints.push_back(0);
+        } else if (c == 'n') {
+          if (end_ - it_ < 4 || std::memcmp(it_, "null", 4) != 0) return R_NilValue;
+          it_ += 4;
+          ints.push_back(NA_LOGICAL);
+        } else {
+          return R_NilValue;
+        }
+        tick();
+        cont = next_elem();
+        if (cont <= 0) {
+          if (cont < 0) return R_NilValue;
+          break;
+        }
+      }
+    }
+
+    if (m == mode::str && cont > 0) {
+      for (;;) {
+        skip_ws();
+        if (it_ >= end_) return R_NilValue;
+        const char c = *it_;
+        if (c == '"') [[likely]] {
+          std::string_view sv;
+          bool raw;
+          parse_string(sv, raw);
+          strs->set(str_len++, cache_.intern(sv.data(), sv.size()));
+        } else if (c == 'n') {
+          if (end_ - it_ < 4 || std::memcmp(it_, "null", 4) != 0) return R_NilValue;
+          it_ += 4;
+          strs->set(str_len++, NA_STRING);
+        } else {
+          return R_NilValue;
+        }
+        tick();
+        cont = next_elem();
+        if (cont <= 0) {
+          if (cont < 0) return R_NilValue;
+          break;
+        }
+      }
+    }
+
+    switch (m) {
+      case mode::integer: {
+        const R_xlen_t n = static_cast<R_xlen_t>(ints.size());
+        SEXP out = Rf_allocVector(INTSXP, n);
+        if (n) std::memcpy(INTEGER(out), ints.data(), static_cast<size_t>(n) * sizeof(int));
+        return out;
+      }
+      case mode::real: {
+        const R_xlen_t n = static_cast<R_xlen_t>(reals.size());
+        SEXP out = Rf_allocVector(REALSXP, n);
+        if (n) std::memcpy(REAL(out), reals.data(), static_cast<size_t>(n) * sizeof(double));
+        return out;
+      }
+      case mode::lgl: {
+        const R_xlen_t n = static_cast<R_xlen_t>(ints.size());
+        SEXP out = Rf_allocVector(LGLSXP, n);
+        if (n) std::memcpy(LOGICAL(out), ints.data(), static_cast<size_t>(n) * sizeof(int));
+        return out;
+      }
+      case mode::str:
+        return strs->finalize(str_len);
+      default:
+        return R_NilValue;
+    }
+  }
+
+  // -------------------------------------------------------------------------
+  // Direct Columnar Data Frame Parser: [{"a":1,"b":"x"}, ...]
+  // -------------------------------------------------------------------------
+  enum class col_kind : uint8_t { all_null, integer, real, lgl, str };
+
+  struct df_col {
+    std::string key;
+    bool key_is_raw = false;
+    bool use_cache = true;
+    uint32_t cache_probes = 0;
+    uint32_t cache_hits = 0;
+    col_kind k = col_kind::all_null;
+    std::vector<int> ints;
+    std::vector<double> reals;
+    size_t str_slot = static_cast<size_t>(-1);
+    SEXP str_vec = R_NilValue;
+    R_xlen_t str_cap = 0;
+    R_xlen_t last_row = -1;
+  };
+
+  struct df_builder {
+    std::vector<df_col> cols;
+    std::unordered_map<std::string_view, size_t> key_map;
+    SEXP str_holders = R_NilValue;
+    PROTECT_INDEX str_idx{};
+    R_xlen_t str_holders_cap = 0;
+    size_t next_str_slot = 0;
+    size_t row_reserve_hint = 16;
+
+    df_builder() {
+      str_holders_cap = 16;
+      PROTECT_WITH_INDEX(str_holders = Rf_allocVector(VECSXP, str_holders_cap), &str_idx);
+    }
+
+    df_builder(const df_builder&) = delete;
+    df_builder& operator=(const df_builder&) = delete;
+
+    ~df_builder() { UNPROTECT(1); }
+
+    size_t add_column(std::string_view key, bool is_raw) {
+      const size_t idx = cols.size();
+      // Preserve key_map string_view stability when cols reallocates by
+      // rebuilding key_map only when cols capacity grows (rare: ~log2(ncol)).
+      const bool will_realloc = (cols.size() == cols.capacity());
+      cols.emplace_back();
+      df_col& c = cols.back();
+      c.key.assign(key.data(), key.size());
+      c.key_is_raw = is_raw;
+      if (will_realloc) {
+        key_map.clear();
+        key_map.reserve(cols.capacity() * 2);
+        for (size_t j = 0; j < cols.size(); ++j) {
+          key_map.emplace(std::string_view(cols[j].key), j);
+        }
+      } else {
+        key_map.emplace(std::string_view(c.key), idx);
+      }
+      return idx;
+    }
+
+    void ensure_str_slot(df_col& c, R_xlen_t need) {
+      if (c.str_slot == static_cast<size_t>(-1)) {
+        c.str_slot = next_str_slot++;
+        if (static_cast<R_xlen_t>(c.str_slot) >= str_holders_cap) {
+          str_holders_cap *= 2;
+          REPROTECT(str_holders = Rf_xlengthgets(str_holders, str_holders_cap), str_idx);
+        }
+        const R_xlen_t cap = std::max<R_xlen_t>(need, static_cast<R_xlen_t>(row_reserve_hint));
+        c.str_vec = Rf_allocVector(STRSXP, cap);
+        SET_VECTOR_ELT(str_holders, static_cast<R_xlen_t>(c.str_slot), c.str_vec);
+        c.str_cap = cap;
+        return;
+      }
+      if (need > c.str_cap) {
+        R_xlen_t next = c.str_cap * 2;
+        while (next < need) next *= 2;
+        c.str_vec = Rf_xlengthgets(c.str_vec, next);
+        SET_VECTOR_ELT(str_holders, static_cast<R_xlen_t>(c.str_slot), c.str_vec);
+        c.str_cap = next;
+      }
+    }
+
+    void reserve_rows(size_t hint) {
+      row_reserve_hint = hint;
+      for (df_col& c : cols) {
+        if (c.k == col_kind::integer || c.k == col_kind::lgl) {
+          if (c.ints.capacity() < hint) c.ints.reserve(hint);
+        } else if (c.k == col_kind::real) {
+          if (c.reals.capacity() < hint) c.reals.reserve(hint);
+        } else if (c.k == col_kind::str) {
+          ensure_str_slot(c, static_cast<R_xlen_t>(hint));
+        }
+      }
+    }
+
+    GLZ_ALWAYS_INLINE void write_int(df_col& c, R_xlen_t row, int val) {
+      if (c.last_row + 1 == row) [[likely]] {
+        c.ints.push_back(val);
+        c.last_row = row;
+      } else if (c.last_row == row) {
+        c.ints[static_cast<size_t>(row)] = val;
+      } else {
+        c.ints.resize(static_cast<size_t>(row), NA_INTEGER);
+        c.ints.push_back(val);
+        c.last_row = row;
+      }
+    }
+
+    GLZ_ALWAYS_INLINE void write_lgl(df_col& c, R_xlen_t row, int val) {
+      if (c.last_row + 1 == row) [[likely]] {
+        c.ints.push_back(val);
+        c.last_row = row;
+      } else if (c.last_row == row) {
+        c.ints[static_cast<size_t>(row)] = val;
+      } else {
+        c.ints.resize(static_cast<size_t>(row), NA_LOGICAL);
+        c.ints.push_back(val);
+        c.last_row = row;
+      }
+    }
+
+    GLZ_ALWAYS_INLINE void write_real(df_col& c, R_xlen_t row, double val) {
+      if (c.last_row + 1 == row) [[likely]] {
+        c.reals.push_back(val);
+        c.last_row = row;
+      } else if (c.last_row == row) {
+        c.reals[static_cast<size_t>(row)] = val;
+      } else {
+        c.reals.resize(static_cast<size_t>(row), NA_REAL);
+        c.reals.push_back(val);
+        c.last_row = row;
+      }
+    }
+
+    GLZ_ALWAYS_INLINE void write_str(df_col& c, R_xlen_t row, SEXP s) {
+      if (c.str_slot == static_cast<size_t>(-1) || row >= c.str_cap) [[unlikely]] {
+        // `s` may be a new CHARSXP that nothing else references yet.
+        PROTECT(s);
+        ensure_str_slot(c, row + 1);
+        UNPROTECT(1);
+      }
+      if (c.last_row + 1 < row) [[unlikely]] {
+        for (R_xlen_t k = c.last_row + 1; k < row; ++k)
+          SET_STRING_ELT(c.str_vec, k, NA_STRING);
+      }
+      SET_STRING_ELT(c.str_vec, row, s);
+      c.last_row = row;
+    }
+
+    void promote_int_to_real(df_col& c, R_xlen_t row, double val) {
+      c.k = col_kind::real;
+      c.reals.reserve(std::max<size_t>(c.ints.size() * 2, row_reserve_hint));
+      for (int x : c.ints) {
+        c.reals.push_back(x == NA_INTEGER ? NA_REAL : static_cast<double>(x));
+      }
+      c.ints.clear();
+      c.ints.shrink_to_fit();
+      write_real(c, row, val);
+    }
+
+    SEXP finalize(R_xlen_t nrows, charsxp_cache& cache) {
+      const size_t ncol = cols.size();
+      SEXP out = PROTECT(Rf_allocVector(VECSXP, static_cast<R_xlen_t>(ncol)));
+      SEXP names = PROTECT(Rf_allocVector(STRSXP, static_cast<R_xlen_t>(ncol)));
+      for (size_t j = 0; j < ncol; ++j) {
+        df_col& c = cols[j];
+        SET_STRING_ELT(names, static_cast<R_xlen_t>(j),
+                       cache.intern(c.key.data(), c.key.size()));
+        SEXP vec = R_NilValue;
+        switch (c.k) {
+          case col_kind::integer: {
+            vec = Rf_allocVector(INTSXP, nrows);
+            int* dst = INTEGER(vec);
+            const size_t have = c.ints.size();
+            if (have) std::memcpy(dst, c.ints.data(), have * sizeof(int));
+            for (R_xlen_t k = static_cast<R_xlen_t>(have); k < nrows; ++k) dst[k] = NA_INTEGER;
+            break;
+          }
+          case col_kind::real: {
+            vec = Rf_allocVector(REALSXP, nrows);
+            double* dst = REAL(vec);
+            const size_t have = c.reals.size();
+            if (have) std::memcpy(dst, c.reals.data(), have * sizeof(double));
+            for (R_xlen_t k = static_cast<R_xlen_t>(have); k < nrows; ++k) dst[k] = NA_REAL;
+            break;
+          }
+          case col_kind::lgl: {
+            vec = Rf_allocVector(LGLSXP, nrows);
+            int* dst = LOGICAL(vec);
+            const size_t have = c.ints.size();
+            if (have) std::memcpy(dst, c.ints.data(), have * sizeof(int));
+            for (R_xlen_t k = static_cast<R_xlen_t>(have); k < nrows; ++k) dst[k] = NA_LOGICAL;
+            break;
+          }
+          case col_kind::all_null: {
+            vec = Rf_allocVector(LGLSXP, nrows);
+            int* dst = LOGICAL(vec);
+            for (R_xlen_t k = 0; k < nrows; ++k) dst[k] = NA_LOGICAL;
+            break;
+          }
+          case col_kind::str: {
+            if (c.last_row + 1 < nrows) {
+              ensure_str_slot(c, nrows);
+              for (R_xlen_t k = c.last_row + 1; k < nrows; ++k)
+                SET_STRING_ELT(c.str_vec, k, NA_STRING);
+            }
+            if (c.str_cap == nrows) {
+              vec = c.str_vec;
+            } else {
+              vec = Rf_xlengthgets(c.str_vec, nrows);
+            }
+            break;
+          }
+        }
+        SET_VECTOR_ELT(out, static_cast<R_xlen_t>(j), vec);
+      }
+      Rf_setAttrib(out, R_NamesSymbol, names);
+      SEXP row_names = PROTECT(Rf_allocVector(INTSXP, 2));
+      INTEGER(row_names)[0] = NA_INTEGER;
+      INTEGER(row_names)[1] = -static_cast<int>(nrows);
+      Rf_setAttrib(out, R_RowNamesSymbol, row_names);
+      SEXP cls = PROTECT(Rf_mkString("data.frame"));
+      Rf_setAttrib(out, R_ClassSymbol, cls);
+      UNPROTECT(4);
+      return out;
+    }
+  };
+
+  // Parses one JSON object `{...}` directly into row `row` of `df`.
+  // Returns false to trigger bailout/rewind to generic list (on non-scalar
+  // fields, mixed column types, or syntax issues).
+  GLZ_ALWAYS_INLINE bool parse_df_row(df_builder& df, R_xlen_t row,
+                                      bool allow_fields = true) {
+    if (it_ >= end_ || *it_ != '{') return false;
+    ++it_;
+    if (it_ >= end_) return false;
+    if (*it_ != '"') {
+      skip_ws();
+      if (it_ >= end_) return false;
+      if (*it_ == '}') {
+        ++it_;
+        return true;
+      }
+    }
+    if (!allow_fields) return false;
+
+    size_t pos = 0;
+    for (;;) {
+      if (it_ >= end_ || *it_ != '"') {
+        skip_ws();
+        if (it_ >= end_ || *it_ != '"') return false;
+      }
+
+      // Fast path: match expected key at `pos` directly in the raw JSON buffer
+      // without unescaping or hashing!
+      size_t col_idx;
+      const size_t ncols = df.cols.size();
+      if (pos < ncols && df.cols[pos].key_is_raw) [[likely]] {
+        const std::string& exp = df.cols[pos].key;
+        const size_t klen = exp.size();
+        if (static_cast<size_t>(end_ - it_) > klen + 2 &&
+            it_[1 + klen] == '"' &&
+            std::memcmp(it_ + 1, exp.data(), klen) == 0) [[likely]] {
+          it_ += klen + 2;
+          col_idx = pos;
+        } else {
+          std::string_view ksv;
+          bool raw;
+          parse_string(ksv, raw);
+          auto it = df.key_map.find(ksv);
+          if (it != df.key_map.end()) col_idx = it->second;
+          else col_idx = df.add_column(ksv, raw);
+        }
+      } else {
+        std::string_view ksv;
+        bool raw;
+        parse_string(ksv, raw);
+        auto it = df.key_map.find(ksv);
+        if (it != df.key_map.end()) col_idx = it->second;
+        else col_idx = df.add_column(ksv, raw);
+      }
+      ++pos;
+
+      // Skip ':' (typically immediately after closing quote in compact JSON).
+      if (it_ < end_ && *it_ == ':') [[likely]] {
+        ++it_;
+      } else {
+        skip_ws();
+        if (it_ >= end_ || *it_ != ':') return false;
+        ++it_;
+      }
+      if (it_ >= end_) return false;
+      char vc = *it_;
+      if (glz::whitespace_table[static_cast<uint8_t>(vc)]) [[unlikely]] {
+        skip_ws();
+        if (it_ >= end_) return false;
+        vc = *it_;
+      }
+
+      df_col& c = df.cols[col_idx];
+
+      if (vc == 'n') {
+        if (end_ - it_ < 4 || std::memcmp(it_, "null", 4) != 0) return false;
+        it_ += 4;
+        switch (c.k) {
+          case col_kind::all_null: c.last_row = row; break;
+          case col_kind::integer:  df.write_int(c, row, NA_INTEGER); break;
+          case col_kind::real:     df.write_real(c, row, NA_REAL); break;
+          case col_kind::lgl:      df.write_lgl(c, row, NA_LOGICAL); break;
+          case col_kind::str:      df.write_str(c, row, NA_STRING); break;
+        }
+      } else if (vc == '"') {
+        std::string_view sv;
+        bool raw;
+        parse_string(sv, raw);
+        auto intern_for_col = [&](df_col& col) -> SEXP {
+          if (!col.use_cache) return charsxp_cache::mkchar_direct(sv.data(), sv.size());
+          bool hit = false;
+          SEXP s = cache_.intern_tracked(sv.data(), sv.size(), hit);
+          if (hit) [[likely]] {
+            ++col.cache_hits;
+          } else if (++col.cache_probes == 64 && col.cache_hits < 4) {
+            col.use_cache = false;
+          }
+          return s;
+        };
+        if (c.k == col_kind::str) [[likely]] {
+          df.write_str(c, row, intern_for_col(c));
+        } else if (c.k == col_kind::all_null) {
+          c.k = col_kind::str;
+          c.last_row = -1;
+          df.write_str(c, row, intern_for_col(c));
+        } else {
+          return false;
+        }
+      } else if (vc == '-' || (vc >= '0' && vc <= '9')) {
+        if (c.k == col_kind::real) [[likely]] {
+          double dv = 0.0;
+          if (!parse_double_fast(dv)) return false;
+          df.write_real(c, row, dv);
+        } else if (c.k == col_kind::integer) {
+          int iv = 0;
+          const num_status st = try_parse_int(iv);
+          if (st == num_status::integer) [[likely]] {
+            df.write_int(c, row, iv);
+          } else if (st == num_status::real) {
+            double dv = 0.0;
+            const num_status st2 = parse_number(iv, dv);
+            if (st2 == num_status::integer) df.write_int(c, row, iv);
+            else if (st2 == num_status::real) df.promote_int_to_real(c, row, dv);
+            else return false;
+          } else {
+            return false;
+          }
+        } else if (c.k == col_kind::all_null) {
+          int iv = 0;
+          double dv = 0.0;
+          const num_status st = parse_number(iv, dv);
+          if (st == num_status::integer) {
+            c.k = col_kind::integer;
+            c.last_row = -1;
+            c.ints.reserve(df.row_reserve_hint);
+            df.write_int(c, row, iv);
+          } else if (st == num_status::real) {
+            c.k = col_kind::real;
+            c.last_row = -1;
+            c.reals.reserve(df.row_reserve_hint);
+            df.write_real(c, row, dv);
+          } else {
+            return false;
+          }
+        } else {
+          return false;
+        }
+      } else if (vc == 't' || vc == 'f') {
+        int bv;
+        if (vc == 't') {
+          if (end_ - it_ < 4 || std::memcmp(it_, "true", 4) != 0) return false;
+          it_ += 4;
+          bv = 1;
+        } else {
+          if (end_ - it_ < 5 || std::memcmp(it_, "false", 5) != 0) return false;
+          it_ += 5;
+          bv = 0;
+        }
+        if (c.k == col_kind::lgl) [[likely]] {
+          df.write_lgl(c, row, bv);
+        } else if (c.k == col_kind::all_null) {
+          c.k = col_kind::lgl;
+          c.last_row = -1;
+          c.ints.reserve(df.row_reserve_hint);
+          df.write_lgl(c, row, bv);
+        } else {
+          return false;
+        }
+      } else {
+        // Nested array '[' or object '{', or syntax error -> bail out!
+        return false;
+      }
+
+      if (it_ < end_ && *it_ == ',') [[likely]] { ++it_; continue; }
+      if (it_ < end_ && *it_ == '}') { ++it_; return true; }
+      skip_ws();
+      if (it_ >= end_) return false;
+      if (*it_ == ',') { ++it_; continue; }
+      if (*it_ == '}') { ++it_; return true; }
+      return false;
+    }
+  }
+
+  SEXP parse_data_frame(const char* array_start, unsigned depth) {
+    if (depth + 1 > 1000) return R_NilValue;
+    const bool allow_fields = (depth + 2 <= 1000);
+    df_builder df;
+    R_xlen_t nrows = 0;
+
+    // Parse row 0 and use its byte length to pre-size columns for top-level DFs.
+    const char* const row0_start = it_;
+    if (!parse_df_row(df, 0, allow_fields)) return R_NilValue;
+    nrows = 1;
+
+    if (depth == 0) {
+      const size_t row0_len = static_cast<size_t>(it_ - row0_start);
+      const size_t total_rem = static_cast<size_t>(end_ - array_start);
+      if (total_rem > 4096 && row0_len >= 2) {
+        size_t est = total_rem / row0_len;
+        est += est / 8 + 16;
+        if (est > 262144u) est = 262144u;
+        if (est > 16) df.reserve_rows(est);
+      }
+    }
+
+    for (;;) {
+      if (it_ < end_ && *it_ == ',') [[likely]] {
+        ++it_;
+      } else if (it_ < end_ && *it_ == ']') {
+        ++it_;
+        break;
+      } else {
+        skip_ws();
+        if (it_ >= end_) return R_NilValue;
+        if (*it_ == ']') { ++it_; break; }
+        if (*it_ != ',') return R_NilValue;
+        ++it_;
+        skip_ws();
+      }
+      if (it_ < end_ && *it_ != '{') skip_ws();
+      if (nrows >= INT_MAX) return R_NilValue;
+      if (!parse_df_row(df, nrows, allow_fields)) return R_NilValue;
+      ++nrows;
+      tick();
+    }
+
+    return df.finalize(nrows, cache_);
+  }
+
+  template <class RecVec>
+  SEXP parse_ndjson_frame(const RecVec& recs) {
+    if (recs.size() > static_cast<size_t>(INT_MAX)) return R_NilValue;
+    df_builder df;
+    df.row_reserve_hint = recs.size();
+    const R_xlen_t nrows = static_cast<R_xlen_t>(recs.size());
+    for (R_xlen_t r = 0; r < nrows; ++r) {
+      it_ = recs[static_cast<size_t>(r)].ptr;
+      end_ = it_ + recs[static_cast<size_t>(r)].len;
+      try {
+        if (!parse_df_row(df, r)) return R_NilValue;
+      } catch (const glazelite::interrupted&) {
+        throw;
+      } catch (const std::runtime_error& e) {
+        if (std::strstr(e.what(), "\\u0000") || std::strstr(e.what(), "too long"))
+          throw;
+        return R_NilValue;
+      }
+      skip_ws();
+      if (it_ != end_) return R_NilValue;
+      tick();
+    }
+    return df.finalize(nrows, cache_);
+  }
+
+  template <class RecVec>
+  SEXP parse_ndjson_atomic(const RecVec& recs) {
+    // Join into a synthetic JSON array only if small, or parse record-by-record.
+    enum class mode : uint8_t { all_null, integer, real, lgl, str };
+    mode m = mode::all_null;
+    const size_t n = recs.size();
+    std::vector<int> ints;
+    std::vector<double> reals;
+    protected_str_vec strs;
+
+    for (size_t i = 0; i < n; ++i) {
+      it_ = recs[i].ptr;
+      end_ = it_ + recs[i].len;
+      const char c = *it_;
+      if (c == 'n') {
+        if (end_ - it_ < 4 || std::memcmp(it_, "null", 4) != 0) return R_NilValue;
+        it_ += 4;
+        if (m == mode::integer) ints.push_back(NA_INTEGER);
+        else if (m == mode::real) reals.push_back(NA_REAL);
+        else if (m == mode::lgl) ints.push_back(NA_LOGICAL);
+        else if (m == mode::str) strs.set(static_cast<R_xlen_t>(i), NA_STRING);
+      } else if (c == '-' || (c >= '0' && c <= '9')) {
+        if (m == mode::real) {
+          double dv = 0.0;
+          if (!parse_double_fast(dv)) return R_NilValue;
+          reals.push_back(dv);
+        } else if (m == mode::integer || m == mode::all_null) {
+          int iv = 0;
+          double dv = 0.0;
+          const num_status st = parse_number(iv, dv);
+          if (st == num_status::err) return R_NilValue;
+          if (st == num_status::integer) {
+            if (m == mode::all_null) {
+              m = mode::integer;
+              ints.reserve(n);
+              ints.assign(i, NA_INTEGER);
+            }
+            ints.push_back(iv);
+          } else {
+            if (m == mode::all_null) {
+              reals.reserve(n);
+              reals.assign(i, NA_REAL);
+            } else {
+              reals.reserve(n);
+              for (int x : ints) reals.push_back(x == NA_INTEGER ? NA_REAL : static_cast<double>(x));
+              ints.clear();
+            }
+            m = mode::real;
+            reals.push_back(dv);
+          }
+        } else {
+          return R_NilValue;
+        }
+      } else if (c == 't' || c == 'f') {
+        int bv;
+        if (c == 't') {
+          if (end_ - it_ < 4 || std::memcmp(it_, "true", 4) != 0) return R_NilValue;
+          it_ += 4; bv = 1;
+        } else {
+          if (end_ - it_ < 5 || std::memcmp(it_, "false", 5) != 0) return R_NilValue;
+          it_ += 5; bv = 0;
+        }
+        if (m == mode::all_null) {
+          m = mode::lgl;
+          ints.reserve(n);
+          ints.assign(i, NA_LOGICAL);
+        } else if (m != mode::lgl) return R_NilValue;
+        ints.push_back(bv);
+      } else if (c == '"') {
+        std::string_view sv;
+        bool raw;
+        try {
+          parse_string(sv, raw);
+        } catch (const std::runtime_error& e) {
+          if (std::strstr(e.what(), "\\u0000") || std::strstr(e.what(), "too long"))
+            throw;
+          return R_NilValue;
+        }
+        if (m == mode::all_null) {
+          m = mode::str;
+          strs.ensure(static_cast<R_xlen_t>(n));
+          strs.fill_na(0, static_cast<R_xlen_t>(i));
+        } else if (m != mode::str) return R_NilValue;
+        strs.set(static_cast<R_xlen_t>(i), cache_.intern(sv.data(), sv.size()));
+      } else {
+        return R_NilValue;
+      }
+      skip_ws();
+      if (it_ != end_) return R_NilValue;
+      tick();
+    }
+
+    switch (m) {
+      case mode::integer: {
+        SEXP out = Rf_allocVector(INTSXP, static_cast<R_xlen_t>(n));
+        std::memcpy(INTEGER(out), ints.data(), n * sizeof(int));
+        return out;
+      }
+      case mode::real: {
+        SEXP out = Rf_allocVector(REALSXP, static_cast<R_xlen_t>(n));
+        std::memcpy(REAL(out), reals.data(), n * sizeof(double));
+        return out;
+      }
+      case mode::lgl: {
+        SEXP out = Rf_allocVector(LGLSXP, static_cast<R_xlen_t>(n));
+        std::memcpy(LOGICAL(out), ints.data(), n * sizeof(int));
+        return out;
+      }
+      case mode::str:
+        return strs.finalize(static_cast<R_xlen_t>(n));
+      default:
+        return R_NilValue;
+    }
+  }
+
+  // -------------------------------------------------------------------------
+  // Direct Matrix & Higher-Dimensional Array Parser: [[1,2],[3,4]]
+  // -------------------------------------------------------------------------
+  struct flat_typed_buf {
+    col_kind k = col_kind::all_null;
+    size_t count = 0;
+    std::vector<int> ints;
+    std::vector<double> reals;
+    protected_str_vec strs;
+
+    bool push_scalar(direct_parser& p) {
+      p.skip_ws();
+      if (p.it_ >= p.end_) return false;
+      const char c = *p.it_;
+      if (c == 'n') {
+        if (p.end_ - p.it_ < 4 || std::memcmp(p.it_, "null", 4) != 0) return false;
+        p.it_ += 4;
+        if (k == col_kind::integer) ints.push_back(NA_INTEGER);
+        else if (k == col_kind::real) reals.push_back(NA_REAL);
+        else if (k == col_kind::lgl) ints.push_back(NA_LOGICAL);
+        else if (k == col_kind::str) strs.set(static_cast<R_xlen_t>(count), NA_STRING);
+        ++count;
+        return true;
+      }
+      if (c == '-' || (c >= '0' && c <= '9')) {
+        if (k == col_kind::real) [[likely]] {
+          double dv = 0.0;
+          if (!p.parse_double_fast(dv)) return false;
+          reals.push_back(dv);
+          ++count;
+          return true;
+        }
+        if (k == col_kind::integer || k == col_kind::all_null) {
+          int iv = 0;
+          double dv = 0.0;
+          const num_status st = p.parse_number(iv, dv);
+          if (st == num_status::err) return false;
+          if (st == num_status::integer) {
+            if (k == col_kind::all_null) {
+              k = col_kind::integer;
+              ints.assign(count, NA_INTEGER);
+            }
+            ints.push_back(iv);
+          } else {
+            if (k == col_kind::all_null) {
+              reals.assign(count, NA_REAL);
+            } else {
+              reals.reserve(ints.size() * 2 + 16);
+              for (int x : ints) reals.push_back(x == NA_INTEGER ? NA_REAL : static_cast<double>(x));
+              ints.clear();
+              ints.shrink_to_fit();
+            }
+            k = col_kind::real;
+            reals.push_back(dv);
+          }
+          ++count;
+          return true;
+        }
+        return false;
+      }
+      if (c == 't' || c == 'f') {
+        int bv;
+        if (c == 't') {
+          if (p.end_ - p.it_ < 4 || std::memcmp(p.it_, "true", 4) != 0) return false;
+          p.it_ += 4; bv = 1;
+        } else {
+          if (p.end_ - p.it_ < 5 || std::memcmp(p.it_, "false", 5) != 0) return false;
+          p.it_ += 5; bv = 0;
+        }
+        if (k == col_kind::all_null) {
+          k = col_kind::lgl;
+          ints.assign(count, NA_LOGICAL);
+        } else if (k != col_kind::lgl) return false;
+        ints.push_back(bv);
+        ++count;
+        return true;
+      }
+      if (c == '"') {
+        std::string_view sv;
+        bool raw;
+        p.parse_string(sv, raw);
+        if (k == col_kind::all_null) {
+          k = col_kind::str;
+          strs.fill_na(0, static_cast<R_xlen_t>(count));
+        } else if (k != col_kind::str) return false;
+        strs.set(static_cast<R_xlen_t>(count), p.cache_.intern(sv.data(), sv.size()));
+        ++count;
+        return true;
+      }
+      return false;
+    }
+  };
+
+  SEXP parse_matrix(const char* /*array_start*/, unsigned depth) {
+    if (depth + 2 > 1000) return R_NilValue;
+    // Current cursor is at the first inner '['.
+    // Peek inside to distinguish 2D matrix from 3D+ array and reject empty [].
+    const char* const row0_open = it_;
+    ++it_;  // past inner '['
+    skip_ws();
+    if (it_ >= end_ || *it_ == ']') return R_NilValue;
+    if (*it_ == '[') {
+      // 3D+ array
+      it_ = row0_open;
+      return parse_nd_array(depth);
+    }
+
+    // 2D matrix fast path!
+    flat_typed_buf buf;
+    if (depth == 0) {
+      const size_t rem = static_cast<size_t>(end_ - row0_open);
+      if (rem > 4096) {
+        const size_t est = std::min<size_t>(rem / 16u + 16u, 2097152u);
+        buf.reals.reserve(est);
+      }
+    }
+
+    // Parse row 0 to learn ncol.
+    size_t ncol = 0;
+    for (;;) {
+      if (!buf.push_scalar(*this)) return R_NilValue;
+      ++ncol;
+      skip_ws();
+      if (it_ >= end_) return R_NilValue;
+      if (*it_ == ',') { ++it_; continue; }
+      if (*it_ == ']') { ++it_; break; }
+      return R_NilValue;
+    }
+    if (ncol == 0 || ncol > static_cast<size_t>(INT_MAX)) return R_NilValue;
+    size_t nrow = 1;
+
+    // Parse rows 1..nrow-1.
+    for (;;) {
+      skip_ws();
+      if (it_ >= end_) return R_NilValue;
+      if (*it_ == ']') { ++it_; break; }
+      if (*it_ != ',') return R_NilValue;
+      ++it_;
+      skip_ws();
+      if (it_ >= end_ || *it_ != '[') return R_NilValue;
+      ++it_;
+      if (nrow >= static_cast<size_t>(INT_MAX)) return R_NilValue;
+
+      // Specialized ultra-fast row loop when buf.k == real!
+      if (buf.k == col_kind::real) [[likely]] {
+        for (size_t c = 0; c < ncol; ++c) {
+          skip_ws();
+          if (it_ >= end_) return R_NilValue;
+          if (*it_ == '-' || (*it_ >= '0' && *it_ <= '9')) [[likely]] {
+            double dv = 0.0;
+            if (!parse_double_fast(dv)) return R_NilValue;
+            buf.reals.push_back(dv);
+          } else if (*it_ == 'n') {
+            if (end_ - it_ < 4 || std::memcmp(it_, "null", 4) != 0) return R_NilValue;
+            it_ += 4;
+            buf.reals.push_back(NA_REAL);
+          } else {
+            return R_NilValue;
+          }
+          skip_ws();
+          if (it_ >= end_) return R_NilValue;
+          if (c + 1 < ncol) {
+            if (*it_ != ',') return R_NilValue;
+            ++it_;
+          } else {
+            if (*it_ != ']') return R_NilValue;
+            ++it_;
+          }
+        }
+        buf.count += ncol;
+      } else {
+        for (size_t c = 0; c < ncol; ++c) {
+          if (!buf.push_scalar(*this)) return R_NilValue;
+          skip_ws();
+          if (it_ >= end_) return R_NilValue;
+          if (c + 1 < ncol) {
+            if (*it_ != ',') return R_NilValue;
+            ++it_;
+          } else {
+            if (*it_ != ']') return R_NilValue;
+            ++it_;
+          }
+        }
+      }
+      ++nrow;
+      tick();
+    }
+
+    if (buf.k == col_kind::all_null) return R_NilValue;
+    if (nrow > static_cast<size_t>(R_XLEN_T_MAX) / ncol) return R_NilValue;
+    const R_xlen_t total = static_cast<R_xlen_t>(nrow * ncol);
+
+    // Transpose from row-major flat buffer into column-major R matrix using
+    // 16x16 cache blocking for numeric/logical types.
+    constexpr size_t B = 16;
+    SEXP out = R_NilValue;
+    switch (buf.k) {
+      case col_kind::real: {
+        out = PROTECT(Rf_allocVector(REALSXP, total));
+        double* dst = REAL(out);
+        const double* src = buf.reals.data();
+        for (size_t r0 = 0; r0 < nrow; r0 += B) {
+          const size_t r1 = std::min(r0 + B, nrow);
+          for (size_t c0 = 0; c0 < ncol; c0 += B) {
+            const size_t c1 = std::min(c0 + B, ncol);
+            for (size_t r = r0; r < r1; ++r) {
+              const double* row_p = src + r * ncol;
+              for (size_t c = c0; c < c1; ++c) {
+                dst[c * nrow + r] = row_p[c];
+              }
+            }
+          }
+        }
+        break;
+      }
+      case col_kind::integer:
+      case col_kind::lgl: {
+        out = PROTECT(Rf_allocVector(buf.k == col_kind::integer ? INTSXP : LGLSXP, total));
+        int* dst = buf.k == col_kind::integer ? INTEGER(out) : LOGICAL(out);
+        const int* src = buf.ints.data();
+        for (size_t r0 = 0; r0 < nrow; r0 += B) {
+          const size_t r1 = std::min(r0 + B, nrow);
+          for (size_t c0 = 0; c0 < ncol; c0 += B) {
+            const size_t c1 = std::min(c0 + B, ncol);
+            for (size_t r = r0; r < r1; ++r) {
+              const int* row_p = src + r * ncol;
+              for (size_t c = c0; c < c1; ++c) {
+                dst[c * nrow + r] = row_p[c];
+              }
+            }
+          }
+        }
+        break;
+      }
+      case col_kind::str: {
+        out = PROTECT(Rf_allocVector(STRSXP, total));
+        SEXP src = buf.strs.raw();
+        for (size_t r = 0; r < nrow; ++r) {
+          for (size_t c = 0; c < ncol; ++c) {
+            SET_STRING_ELT(out, static_cast<R_xlen_t>(c * nrow + r),
+                           STRING_ELT(src, static_cast<R_xlen_t>(r * ncol + c)));
+          }
+        }
+        break;
+      }
+      default:
+        return R_NilValue;
+    }
+
+    SEXP dim = PROTECT(Rf_allocVector(INTSXP, 2));
+    INTEGER(dim)[0] = static_cast<int>(nrow);
+    INTEGER(dim)[1] = static_cast<int>(ncol);
     Rf_setAttrib(out, R_DimSymbol, dim);
     UNPROTECT(2);
     return out;
   }
 
-  bool regular(const array_t& a, const std::vector<size_t>& dims, size_t level,
-               scalar_types& types) {
-    if (a.size() != dims[level]) return false;
-    tick();
-    if (level + 1 == dims.size()) {
-      for (const json& v : a) {
-        if (!types.add(v)) return false;
+  // Recursive parser for 3D+ regular arrays (level >= 1).
+  bool parse_nd_level(std::vector<size_t>& dims, unsigned depth, size_t level,
+                      flat_typed_buf& buf, bool discovering) {
+    if (level >= 64 || depth + level + 1 > 1000) return false;
+    skip_ws();
+    if (it_ >= end_ || *it_ != '[') return false;
+    ++it_;
+    skip_ws();
+    if (it_ >= end_ || *it_ == ']') return false;
+
+    if (discovering && level == dims.size()) {
+      // Decide whether this level contains nested arrays or leaf scalars.
+      if (*it_ == '[') {
+        dims.push_back(0);  // placeholder, filled after loop
+        size_t count = 0;
+        for (;;) {
+          if (!parse_nd_level(dims, depth, level + 1, buf, count == 0)) return false;
+          ++count;
+          skip_ws();
+          if (it_ >= end_) return false;
+          if (*it_ == ',') { ++it_; continue; }
+          if (*it_ == ']') { ++it_; break; }
+          return false;
+        }
+        if (count == 0 || count > static_cast<size_t>(INT_MAX)) return false;
+        dims[level] = count;
+        return true;
       }
+      // Leaf level discovery
+      size_t count = 0;
+      for (;;) {
+        if (!buf.push_scalar(*this)) return false;
+        ++count;
+        skip_ws();
+        if (it_ >= end_) return false;
+        if (*it_ == ',') { ++it_; continue; }
+        if (*it_ == ']') { ++it_; break; }
+        return false;
+      }
+      if (count == 0 || count > static_cast<size_t>(INT_MAX)) return false;
+      dims.push_back(count);
       return true;
     }
-    for (const json& v : a) {
-      const array_t* inner = v.get_if<array_t>();
-      if (inner == nullptr || !regular(*inner, dims, level + 1, types)) return false;
+
+    // Known dimension at `level`
+    const size_t expected = dims[level];
+    const bool is_leaf = (level + 1 == dims.size());
+    if (is_leaf) {
+      for (size_t i = 0; i < expected; ++i) {
+        if (!buf.push_scalar(*this)) return false;
+        skip_ws();
+        if (it_ >= end_) return false;
+        if (i + 1 < expected) {
+          if (*it_ != ',') return false;
+          ++it_;
+        } else {
+          if (*it_ != ']') return false;
+          ++it_;
+        }
+      }
+      tick();
+      return true;
+    }
+    for (size_t i = 0; i < expected; ++i) {
+      if (!parse_nd_level(dims, depth, level + 1, buf, false)) return false;
+      skip_ws();
+      if (it_ >= end_) return false;
+      if (i + 1 < expected) {
+        if (*it_ != ',') return false;
+        ++it_;
+      } else {
+        if (*it_ != ']') return false;
+        ++it_;
+      }
     }
     return true;
   }
 
-  // R arrays are stored with the first index varying fastest.
-  void fill(const array_t& a, const std::vector<size_t>& dims, size_t level,
-            R_xlen_t offset, R_xlen_t stride, column& col) {
-    if (level + 1 == dims.size()) {
-      for (size_t i = 0; i < a.size(); ++i)
-        col.set(offset + static_cast<R_xlen_t>(i) * stride, a[i]);
-      return;
+  SEXP parse_nd_array(unsigned depth) {
+    std::vector<size_t> dims;
+    dims.push_back(0);  // outer dimension placeholder
+    flat_typed_buf buf;
+    size_t outer = 0;
+    for (;;) {
+      if (!parse_nd_level(dims, depth, 1, buf, outer == 0)) return R_NilValue;
+      ++outer;
+      skip_ws();
+      if (it_ >= end_) return R_NilValue;
+      if (*it_ == ',') { ++it_; continue; }
+      if (*it_ == ']') { ++it_; break; }
+      return R_NilValue;
     }
-    const R_xlen_t next = stride * static_cast<R_xlen_t>(dims[level]);
-    for (size_t i = 0; i < a.size(); ++i)
-      fill(*a[i].get_if<array_t>(), dims, level + 1,
-           offset + static_cast<R_xlen_t>(i) * stride, next, col);
-  }
+    if (outer == 0 || outer > static_cast<size_t>(INT_MAX) || dims.size() < 2)
+      return R_NilValue;
+    dims[0] = outer;
+    if (buf.k == col_kind::all_null) return R_NilValue;
 
-  // Finds or adds the column for a key. Records usually repeat the layout
-  // of the first record, so the key's position is tried before the index.
-  struct layout {
-    std::vector<std::string_view> fields;
-    std::unordered_map<std::string_view, size_t> index;
-
-    static constexpr size_t npos = static_cast<size_t>(-1);
-
-    size_t find(std::string_view key, size_t position) const {
-      if (position < fields.size() && fields[position] == key) return position;
-      auto it = index.find(key);
-      return it == index.end() ? npos : it->second;
+    R_xlen_t total = 1;
+    std::vector<R_xlen_t> strides(dims.size());
+    for (size_t d = 0; d < dims.size(); ++d) {
+      strides[d] = total;
+      if (total > R_XLEN_T_MAX / static_cast<R_xlen_t>(dims[d])) return R_NilValue;
+      total *= static_cast<R_xlen_t>(dims[d]);
     }
+    if (static_cast<R_xlen_t>(buf.count) != total) return R_NilValue;
 
-    size_t add(std::string_view key) {
-      fields.push_back(key);
-      index.emplace(key, fields.size() - 1);
-      return fields.size() - 1;
-    }
-  };
+    // Scatter row-major flat buffer into R column-major array.
+    std::vector<size_t> idx(dims.size(), 0);
+    auto next_r_index = [&](R_xlen_t& r_pos) {
+      for (size_t d = dims.size(); d-- > 0; ) {
+        ++idx[d];
+        r_pos += strides[d];
+        if (idx[d] < dims[d]) return;
+        r_pos -= static_cast<R_xlen_t>(dims[d]) * strides[d];
+        idx[d] = 0;
+      }
+    };
 
-  // An array of objects whose fields are all scalars of one type per field
-  // becomes a data frame. Returns R_NilValue when the array does not qualify.
-  SEXP frame(const array_t& a) {
-    if (a.size() > static_cast<size_t>(INT_MAX)) return R_NilValue;
-    const R_xlen_t n = static_cast<R_xlen_t>(a.size());
-    layout cols;
-    std::vector<scalar_types> types;
-    for (const json& record : a) {
-      const object_t* o = record.get_if<object_t>();
-      if (o == nullptr) return R_NilValue;
-      size_t position = 0;
-      for (const auto& [key, item] : *o) {
-        size_t j = cols.find(key, position++);
-        if (j == layout::npos) {
-          j = cols.add(key);
-          types.emplace_back();
+    SEXP out = R_NilValue;
+    R_xlen_t r_pos = 0;
+    switch (buf.k) {
+      case col_kind::real: {
+        out = PROTECT(Rf_allocVector(REALSXP, total));
+        double* dst = REAL(out);
+        for (R_xlen_t i = 0; i < total; ++i) {
+          dst[r_pos] = buf.reals[static_cast<size_t>(i)];
+          if (i + 1 < total) next_r_index(r_pos);
         }
-        if (!types[j].add(item)) return R_NilValue;
+        break;
       }
-      tick();
-    }
-    const size_t ncol = cols.fields.size();
-    for (const scalar_types& t : types) {
-      if (t.sexptype() == NILSXP) return R_NilValue;
+      case col_kind::integer:
+      case col_kind::lgl: {
+        out = PROTECT(Rf_allocVector(buf.k == col_kind::integer ? INTSXP : LGLSXP, total));
+        int* dst = buf.k == col_kind::integer ? INTEGER(out) : LOGICAL(out);
+        for (R_xlen_t i = 0; i < total; ++i) {
+          dst[r_pos] = buf.ints[static_cast<size_t>(i)];
+          if (i + 1 < total) next_r_index(r_pos);
+        }
+        break;
+      }
+      case col_kind::str: {
+        out = PROTECT(Rf_allocVector(STRSXP, total));
+        SEXP src = buf.strs.raw();
+        for (R_xlen_t i = 0; i < total; ++i) {
+          SET_STRING_ELT(out, r_pos, STRING_ELT(src, i));
+          if (i + 1 < total) next_r_index(r_pos);
+        }
+        break;
+      }
+      default:
+        return R_NilValue;
     }
 
-    SEXP out = PROTECT(Rf_allocVector(VECSXP, static_cast<R_xlen_t>(ncol)));
-    SEXP names = PROTECT(Rf_allocVector(STRSXP, static_cast<R_xlen_t>(ncol)));
-    std::vector<column> columns(ncol);
-    for (size_t j = 0; j < ncol; ++j) {
-      SET_STRING_ELT(names, static_cast<R_xlen_t>(j), mkchar(cols.fields[j]));
-      SEXP vec = Rf_allocVector(types[j].sexptype(), n);
-      SET_VECTOR_ELT(out, static_cast<R_xlen_t>(j), vec);  // protects vec
-      columns[j].attach(vec, n);
-    }
-    for (R_xlen_t i = 0; i < n; ++i) {
-      const object_t& o = *a[static_cast<size_t>(i)].get_if<object_t>();
-      size_t position = 0;
-      for (const auto& [key, item] : o) {
-        columns[cols.find(key, position++)].set(i, item);
-      }
-      tick();
-    }
-    Rf_setAttrib(out, R_NamesSymbol, names);
-    SEXP row_names = PROTECT(Rf_allocVector(INTSXP, 2));
-    INTEGER(row_names)[0] = NA_INTEGER;
-    INTEGER(row_names)[1] = -static_cast<int>(n);
-    Rf_setAttrib(out, R_RowNamesSymbol, row_names);
-    SEXP cls = PROTECT(Rf_mkString("data.frame"));
-    Rf_setAttrib(out, R_ClassSymbol, cls);
-    UNPROTECT(4);
+    SEXP dim = PROTECT(Rf_allocVector(INTSXP, static_cast<R_xlen_t>(dims.size())));
+    for (size_t i = 0; i < dims.size(); ++i)
+      INTEGER(dim)[i] = static_cast<int>(dims[i]);
+    Rf_setAttrib(out, R_DimSymbol, dim);
+    UNPROTECT(2);
     return out;
   }
 };
+
+// ---------------------------------------------------------------------------
+// Zero-allocation strict RFC 8259 JSON validator (for validate/minify/prettify)
+// ---------------------------------------------------------------------------
+class strict_validator {
+ public:
+  bool validate(const char* data, size_t len) noexcept {
+    it_ = data;
+    end_ = data + len;
+    skip_ws();
+    if (it_ >= end_) return false;
+    if (!skip_value(0)) return false;
+    skip_ws();
+    return it_ == end_;
+  }
+
+ private:
+  const char* it_ = nullptr;
+  const char* end_ = nullptr;
+
+  void skip_ws() noexcept {
+    while (it_ < end_ && glz::whitespace_table[static_cast<uint8_t>(*it_)]) ++it_;
+  }
+
+  bool skip_string() noexcept {
+    if (it_ >= end_ || *it_ != '"') return false;
+    ++it_;
+    const char* seg_start = it_;
+    bool seg_non_ascii = false;
+    while (it_ < end_) {
+      const unsigned char c = static_cast<unsigned char>(*it_);
+      if (c == '"') {
+        if (seg_non_ascii && !glz::validate_utf8(seg_start, static_cast<size_t>(it_ - seg_start)))
+          return false;
+        ++it_;
+        return true;
+      }
+      if (c == '\\') {
+        if (seg_non_ascii && !glz::validate_utf8(seg_start, static_cast<size_t>(it_ - seg_start)))
+          return false;
+        ++it_;
+        if (it_ >= end_) return false;
+        const unsigned char esc = static_cast<unsigned char>(*it_);
+        if (esc == 'u') {
+          ++it_;
+          char tmp[4];
+          char* dst = tmp;
+          const auto decoded = glz::handle_unicode_code_point(it_, dst, end_);
+          if (decoded.written == 0) return false;
+        } else {
+          if (glz::char_unescape_table[esc] == 0) return false;
+          ++it_;
+        }
+        seg_start = it_;
+        seg_non_ascii = false;
+        continue;
+      }
+      if (c < 0x20) return false;
+      if (c >= 0x80) seg_non_ascii = true;
+      ++it_;
+    }
+    return false;
+  }
+
+  bool skip_number() noexcept {
+    double dummy = 0.0;
+    const auto res = glz::from_chars<true>(it_, end_, dummy);
+    if (res.ec != std::errc{} || res.ptr > end_) return false;
+    it_ = res.ptr;
+    return true;
+  }
+
+  bool skip_value(unsigned depth) noexcept {
+    if (depth > 1000) return false;
+    skip_ws();
+    if (it_ >= end_) return false;
+    switch (*it_) {
+      case '"': return skip_string();
+      case '{': {
+        ++it_;
+        skip_ws();
+        if (it_ >= end_) return false;
+        if (*it_ == '}') { ++it_; return true; }
+        for (;;) {
+          skip_ws();
+          if (!skip_string()) return false;
+          skip_ws();
+          if (it_ >= end_ || *it_ != ':') return false;
+          ++it_;
+          if (!skip_value(depth + 1)) return false;
+          skip_ws();
+          if (it_ >= end_) return false;
+          if (*it_ == ',') { ++it_; continue; }
+          if (*it_ == '}') { ++it_; return true; }
+          return false;
+        }
+      }
+      case '[': {
+        ++it_;
+        skip_ws();
+        if (it_ >= end_) return false;
+        if (*it_ == ']') { ++it_; return true; }
+        for (;;) {
+          if (!skip_value(depth + 1)) return false;
+          skip_ws();
+          if (it_ >= end_) return false;
+          if (*it_ == ',') { ++it_; continue; }
+          if (*it_ == ']') { ++it_; return true; }
+          return false;
+        }
+      }
+      case 't':
+        if (end_ - it_ < 4 || std::memcmp(it_, "true", 4) != 0) return false;
+        it_ += 4;
+        return true;
+      case 'f':
+        if (end_ - it_ < 5 || std::memcmp(it_, "false", 5) != 0) return false;
+        it_ += 5;
+        return true;
+      case 'n':
+        if (end_ - it_ < 4 || std::memcmp(it_, "null", 4) != 0) return false;
+        it_ += 4;
+        return true;
+      case '-':
+      case '0': case '1': case '2': case '3': case '4':
+      case '5': case '6': case '7': case '8': case '9':
+        return skip_number();
+      default:
+        return false;
+    }
+  }
+};
+
+template <class Records> bool direct_parser::all_valid(const Records& recs) {
+  strict_validator v;
+  for (const auto& r : recs) {
+    if (!v.validate(r.ptr, r.len)) return false;
+  }
+  return true;
+}
 
 bool flag(SEXP x, const char* name) {
   if (TYPEOF(x) != LGLSXP || XLENGTH(x) != 1 || LOGICAL(x)[0] == NA_LOGICAL)
@@ -353,12 +2453,78 @@ bool flag(SEXP x, const char* name) {
   return LOGICAL(x)[0] != 0;
 }
 
-// R strings are NUL-terminated, so Glaze's default null-terminated mode
-// applies; it detects truncated documents. Content after the document is
-// rejected as well.
-bool parse(json& doc, const char* text) {
-  std::string_view input(text);
-  return !glz::read<strict_opts{}>(doc, input);
+std::string_view json_view(SEXP txt) {
+  if (TYPEOF(txt) != STRSXP || XLENGTH(txt) != 1 || STRING_ELT(txt, 0) == NA_STRING)
+    throw std::runtime_error("txt must be one JSON string");
+  SEXP s = STRING_ELT(txt, 0);
+  if (Rf_getCharCE(s) == CE_BYTES)
+    throw std::runtime_error("strings with \"bytes\" encoding cannot be parsed as JSON");
+  const char* raw = CHAR(s);
+  const char* text = Rf_translateCharUTF8(s);
+  const size_t len = (text == raw) ? static_cast<size_t>(Rf_length(s)) : std::strlen(text);
+  return std::string_view(text, len);
+}
+
+// Whether a file starts like one compressed with gzip, bzip2, xz, lzma or
+// zstd. No JSON text starts with any of these byte sequences. `b` holds the
+// first `n` bytes of the file; six are enough.
+bool looks_compressed(const char* b, size_t n) {
+  return (n >= 2 && std::memcmp(b, "\x1f\x8b", 2) == 0) ||
+         (n >= 3 && std::memcmp(b, "BZh", 3) == 0) ||
+         (n >= 6 && std::memcmp(b, "\xfd" "7zXZ\0", 6) == 0) ||
+         (n >= 3 && std::memcmp(b, "\x5d\0\0", 3) == 0) ||
+         (n >= 4 && std::memcmp(b, "\x28\xb5\x2f\xfd", 4) == 0);
+}
+
+// `name_in_error`: whether the error for a file that cannot be opened names
+// the file, as the error from an R connection does.
+// `compressed`: when given, the start of the file is inspected first. For a
+// compressed file it is set to true and nothing more is read, so that a large
+// file is not loaded only to be read again through an R connection.
+std::string read_file_bytes(SEXP path, bool name_in_error = false, bool* compressed = nullptr) {
+  if (TYPEOF(path) != STRSXP || XLENGTH(path) != 1 || STRING_ELT(path, 0) == NA_STRING)
+    throw std::runtime_error("path must be one string");
+  const char* name = Rf_translateChar(STRING_ELT(path, 0));
+  std::ifstream file(name, std::ios::binary | std::ios::ate);
+  if (!file) {
+    if (name_in_error) throw std::runtime_error(std::string("cannot open file '") + name + "'");
+    throw std::runtime_error("cannot open JSON file");
+  }
+  const auto end_pos = file.tellg();
+  std::string content;
+  if (compressed != nullptr) {
+    char head[6];
+    file.seekg(0);
+    file.read(head, sizeof(head));
+    const size_t got = static_cast<size_t>(file.gcount());
+    file.clear();  // a file shorter than six bytes sets the end-of-file state
+    *compressed = looks_compressed(head, got);
+    if (*compressed) return content;
+  }
+  if (end_pos > 0) {
+    if (static_cast<unsigned long long>(end_pos) > static_cast<unsigned long long>(PTRDIFF_MAX))
+      throw std::runtime_error("JSON file is too large");
+    content.resize(static_cast<size_t>(end_pos));
+    file.seekg(0);
+    if (!file.read(content.data(), end_pos))
+      throw std::runtime_error("cannot read JSON file");
+  } else {
+    file.clear();
+    file.seekg(0);
+    content.assign(std::istreambuf_iterator<char>(file),
+                   std::istreambuf_iterator<char>());
+  }
+  return content;
+}
+
+struct pretty_opts : glz::opts {
+  uint8_t indentation_width = 1;
+};
+
+SEXP json_string(const std::string& s) {
+  if (s.size() > static_cast<size_t>(INT_MAX))
+    throw std::runtime_error("JSON exceeds R's string-size limit");
+  return Rf_ScalarString(Rf_mkCharLenCE(s.data(), static_cast<int>(s.size()), CE_UTF8));
 }
 
 }  // namespace
@@ -366,15 +2532,11 @@ bool parse(json& doc, const char* text) {
 extern "C" SEXP glazelite_from_json(SEXP txt, SEXP simplify_vector,
                                     SEXP simplify_data_frame, SEXP simplify_matrix) {
   return glazelite::guarded([&]() -> SEXP {
-    if (TYPEOF(txt) != STRSXP || XLENGTH(txt) != 1 || STRING_ELT(txt, 0) == NA_STRING)
-      throw std::runtime_error("txt must be one JSON string");
-    converter convert(flag(simplify_vector, "simplifyVector"),
-                      flag(simplify_data_frame, "simplifyDataFrame"),
-                      flag(simplify_matrix, "simplifyMatrix"));
-    json doc;
-    if (!parse(doc, Rf_translateCharUTF8(STRING_ELT(txt, 0))))
-      throw std::runtime_error("invalid JSON input");
-    return convert.value(doc);
+    const std::string_view input = json_view(txt);
+    direct_parser parser(flag(simplify_vector, "simplifyVector"),
+                         flag(simplify_data_frame, "simplifyDataFrame"),
+                         flag(simplify_matrix, "simplifyMatrix"));
+    return parser.parse_document(input.data(), input.size());
   });
 }
 
@@ -386,125 +2548,83 @@ extern "C" SEXP glazelite_from_ndjson(SEXP lines, SEXP simplify_vector,
   return glazelite::guarded([&]() -> SEXP {
     if (TYPEOF(lines) != STRSXP)
       throw std::runtime_error("lines must be a character vector");
-    converter convert(flag(simplify_vector, "simplifyVector"),
-                      flag(simplify_data_frame, "simplifyDataFrame"),
-                      flag(simplify_matrix, "simplifyMatrix"));
-    const R_xlen_t n = XLENGTH(lines);
-    array_t records;
-    records.reserve(static_cast<size_t>(n));
-    for (R_xlen_t i = 0; i < n; ++i) {
-      SEXP line = STRING_ELT(lines, i);
-      if (line == NA_STRING) continue;
-      const char* text = Rf_translateCharUTF8(line);
-      const char* p = text;
-      while (is_json_space(*p)) ++p;
-      if (*p == '\0') continue;
-      json doc;
-      if (!parse(doc, text))
-        throw std::runtime_error("invalid JSON in record " +
-                                 std::to_string(records.size() + 1));
-      records.push_back(std::move(doc));
-      if ((i & 65535) == 0) glazelite::check_interrupt();
-    }
-    if (records.empty()) return R_NilValue;
-    return convert.array(records, 0);
+    direct_parser parser(flag(simplify_vector, "simplifyVector"),
+                         flag(simplify_data_frame, "simplifyDataFrame"),
+                         flag(simplify_matrix, "simplifyMatrix"));
+    return parser.parse_ndjson(lines);
   });
 }
 
 extern "C" SEXP glazelite_read_json(SEXP path, SEXP simplify_vector,
                                     SEXP simplify_data_frame, SEXP simplify_matrix) {
   return glazelite::guarded([&]() -> SEXP {
-    if (TYPEOF(path) != STRSXP || XLENGTH(path) != 1 || STRING_ELT(path, 0) == NA_STRING)
-      throw std::runtime_error("path must be one string");
-    converter convert(flag(simplify_vector, "simplifyVector"),
-                      flag(simplify_data_frame, "simplifyDataFrame"),
-                      flag(simplify_matrix, "simplifyMatrix"));
-    const char* name = Rf_translateChar(STRING_ELT(path, 0));
-    std::ifstream file(name, std::ios::binary);
-    if (!file) throw std::runtime_error("cannot open JSON file");
-    glz::basic_istream_buffer<std::ifstream, 1 << 20> buffer(file);
-    json doc;
-    if (auto ec = glz::read_json(doc, buffer); ec)
-      throw std::runtime_error("invalid JSON file or token exceeds the input window");
-    // The streaming reader stops after the first value. Require that only
-    // whitespace follows it, as for JSON text.
-    for (;;) {
-      const char* rest = buffer.data();
-      const size_t n = buffer.size();
-      for (size_t i = 0; i < n; ++i) {
-        if (!is_json_space(rest[i]))
-          throw std::runtime_error("invalid JSON file: unexpected content after the document");
-      }
-      buffer.consume(n);
-      if (!buffer.refill()) break;
-    }
-    // A file without any value leaves the document at its initial null.
-    // Tell that apart from a literal null.
-    if (doc.get_if<std::nullptr_t>()) {
-      std::ifstream again(name, std::ios::binary);
-      char c = 0;
-      while (again.get(c) && is_json_space(c)) {}
-      char tail[3] = {0, 0, 0};
-      again.read(tail, 3);
-      if (c != 'n' || again.gcount() != 3 || std::memcmp(tail, "ull", 3) != 0)
-        throw std::runtime_error("invalid JSON file: no document found");
-    }
-    return convert.value(doc);
+    const bool sv = flag(simplify_vector, "simplifyVector");
+    const bool sdf = flag(simplify_data_frame, "simplifyDataFrame");
+    const bool sm = flag(simplify_matrix, "simplifyMatrix");
+    const std::string content = read_file_bytes(path);
+    direct_parser parser(sv, sdf, sm);
+    return parser.parse_document(content.data(), content.size());
   });
 }
 
-namespace {
-
-struct pretty_opts : glz::opts {
-  uint8_t indentation_width = 1;
-};
-
-const char* json_text(SEXP txt) {
-  if (TYPEOF(txt) != STRSXP || XLENGTH(txt) != 1 || STRING_ELT(txt, 0) == NA_STRING)
-    throw std::runtime_error("txt must be one JSON string");
-  return Rf_translateCharUTF8(STRING_ELT(txt, 0));
+extern "C" SEXP glazelite_read_ndjson(SEXP path, SEXP simplify_vector,
+                                      SEXP simplify_data_frame, SEXP simplify_matrix) {
+  return glazelite::guarded([&]() -> SEXP {
+    const bool sv = flag(simplify_vector, "simplifyVector");
+    const bool sdf = flag(simplify_data_frame, "simplifyDataFrame");
+    const bool sm = flag(simplify_matrix, "simplifyMatrix");
+    bool compressed = false;
+    std::string content = read_file_bytes(path, true, &compressed);
+    if (compressed) {
+      // R's file() connection decompresses such files; stream_in() reads the
+      // file through one when it gets this marker back.
+      SEXP marker = PROTECT(Rf_allocVector(VECSXP, 0));
+      SEXP cls = PROTECT(Rf_mkString("glazelite_compressed_file"));
+      Rf_setAttrib(marker, R_ClassSymbol, cls);
+      UNPROTECT(2);
+      return marker;
+    }
+    direct_parser parser(sv, sdf, sm);
+    return parser.parse_ndjson_buffer(content);
+  });
 }
-
-bool valid(const char* text) {
-  json doc;
-  return parse(doc, text);
-}
-
-SEXP json_string(const std::string& s) {
-  if (s.size() > static_cast<size_t>(INT_MAX))
-    throw std::runtime_error("JSON exceeds R's string-size limit");
-  return Rf_ScalarString(Rf_mkCharLenCE(s.data(), static_cast<int>(s.size()), CE_UTF8));
-}
-
-}  // namespace
 
 extern "C" SEXP glazelite_validate(SEXP txt) {
   return glazelite::guarded([&]() -> SEXP {
-    return Rf_ScalarLogical(valid(json_text(txt)));
+    const std::string_view input = json_view(txt);
+    strict_validator v;
+    return Rf_ScalarLogical(v.validate(input.data(), input.size()));
   });
 }
 
 extern "C" SEXP glazelite_minify(SEXP txt) {
   return glazelite::guarded([&]() -> SEXP {
-    const char* text = json_text(txt);
-    if (!valid(text)) throw std::runtime_error("invalid JSON input");
-    std::string in(text);
+    const std::string_view input = json_view(txt);
+    strict_validator v;
+    if (!v.validate(input.data(), input.size()))
+      throw std::runtime_error("invalid JSON input");
+    std::string in(input.data(), input.size());
     return json_string(glz::minify_json(in));
   });
 }
 
 extern "C" SEXP glazelite_prettify(SEXP txt, SEXP indent) {
   return glazelite::guarded([&]() -> SEXP {
-    const char* text = json_text(txt);
+    const std::string_view input = json_view(txt);
     if (TYPEOF(indent) != INTSXP || XLENGTH(indent) != 1 || INTEGER(indent)[0] < 0 ||
         INTEGER(indent)[0] > 64)
       throw std::runtime_error("indent must be a number between 0 and 64");
-    if (!valid(text)) throw std::runtime_error("invalid JSON input");
+    strict_validator v;
+    if (!v.validate(input.data(), input.size()))
+      throw std::runtime_error("invalid JSON input");
     const size_t width = static_cast<size_t>(INTEGER(indent)[0]);
     // Glaze fixes the indentation width at compile time. Indent by one space
     // per level and widen that here. Line breaks only occur between tokens,
     // because JSON strings cannot contain a raw newline.
-    const std::string narrow = glz::prettify_json<pretty_opts{}>(std::string(text));
+    std::string narrow;
+    const auto failure = glz::prettify_json<pretty_opts{}>(std::string(input.data(), input.size()), narrow);
+    if (failure || narrow.empty())
+      throw std::runtime_error("JSON is nested too deeply to prettify (more than 256 levels)");
     std::string out;
     out.reserve(narrow.size() * 2);
     bool line_start = true;

@@ -10,3 +10,4 @@ src/*.d
 .Ruserdata
 .claude/
 docs/
+ledger.md

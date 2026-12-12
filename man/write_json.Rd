@@ -7,11 +7,11 @@
 write_json(x, path, ...)
 }
 \arguments{
-\item{x}{An R object, as for \code{\link[jsonlite:fromJSON]{jsonlite::toJSON()}}.}
+\item{x}{An R object, as for \code{\link[=toJSON]{toJSON()}}.}
 
 \item{path}{Destination file path.}
 
-\item{...}{Options passed on to \code{\link[jsonlite:fromJSON]{jsonlite::toJSON()}}, such as \code{auto_unbox},
+\item{...}{Options passed on to \code{\link[=toJSON]{toJSON()}}, such as \code{auto_unbox},
 \code{dataframe}, \code{digits} or \code{pretty}.}
 }
 \value{
@@ -20,7 +20,7 @@ The path, invisibly.
 \description{
 The document is written incrementally. Its total size may exceed 2 GB; the
 input R object must still fit in R memory. For generated batches, use
-\code{\link[jsonlite:stream_in]{jsonlite::stream_out()}}.
+\code{\link[=stream_out]{stream_out()}}.
 }
 \details{
 The document is first written to a temporary file in the directory of
@@ -35,6 +35,6 @@ read_json(path, simplifyVector = TRUE)
 unlink(path)
 }
 \seealso{
-\code{\link[jsonlite:read_json]{jsonlite::read_json()}} to read the file back, \code{\link[jsonlite:stream_in]{jsonlite::stream_out()}} for
+\code{\link[=read_json]{read_json()}} to read the file back, \code{\link[=stream_out]{stream_out()}} for
 newline-delimited JSON.
 }

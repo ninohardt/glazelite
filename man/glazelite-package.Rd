@@ -12,21 +12,22 @@ subset of the 'jsonlite' interface:
 }
 \details{
 \itemize{
-\item \code{\link[jsonlite:fromJSON]{jsonlite::toJSON()}} and \code{\link[jsonlite:fromJSON]{jsonlite::fromJSON()}} convert between R objects and JSON text.
-\item \code{\link[jsonlite:read_json]{jsonlite::write_json()}} and \code{\link[jsonlite:read_json]{jsonlite::read_json()}} work directly on files. Writing is
+\item \code{\link[=toJSON]{toJSON()}} and \code{\link[=fromJSON]{fromJSON()}} convert between R objects and JSON text.
+\item \code{\link[=write_json]{write_json()}} and \code{\link[=read_json]{read_json()}} work directly on files. Writing is
 incremental, so a document may be larger than a single R string.
-\item \code{\link[jsonlite:stream_in]{jsonlite::stream_out()}} and \code{\link[jsonlite:stream_in]{jsonlite::stream_in()}} write and read newline-delimited JSON
+\item \code{\link[=stream_out]{stream_out()}} and \code{\link[=stream_in]{stream_in()}} write and read newline-delimited JSON
 (NDJSON) in batches.
-\item \code{\link[jsonlite:prettify]{jsonlite::prettify()}}, \code{\link[jsonlite:prettify]{jsonlite::minify()}} and \code{\link[jsonlite:validate]{jsonlite::validate()}} reformat and check JSON text,
-and \code{\link[jsonlite:unbox]{jsonlite::unbox()}} marks single values that are written as scalars.
+\item \code{\link[=prettify]{prettify()}}, \code{\link[=minify]{minify()}} and \code{\link[=validate]{validate()}} reformat and check JSON text,
+and \code{\link[=unbox]{unbox()}} marks single values that are written as scalars.
 }
 }
 \section{Credits}{
 
-All JSON encoding and parsing is done by Glaze, which is bundled with the
-package under the MIT license. Glaze in turn includes code from the
-'fast_float', 'zmij' and 'xxh64' projects. See the file \code{COPYRIGHTS} in the
-installed package for details.
+glazelite builds its direct-to-R JSON reader and writer on the number
+formatting, number parsing, UTF-8 validation, escape and JSON formatting
+routines of Glaze, which is bundled with the package under the MIT license.
+Glaze in turn includes code from the 'fast_float', 'zmij' and 'xxh64'
+projects. See the file \code{COPYRIGHTS} in the installed package for details.
 }
 
 \seealso{

@@ -15,8 +15,10 @@ stream_in(
 )
 }
 \arguments{
-\item{con}{An input path or an R connection. A connection that is not yet
-open is opened for reading and closed again on exit.}
+\item{con}{An input path or an R connection. A path may name a file
+compressed with gzip, bzip2 or xz, which is decompressed while reading. A
+connection that is not yet open is opened for reading and closed again
+on exit.}
 
 \item{handler}{Optional function called for each page. When absent, pages
 are collected and returned.}
@@ -44,7 +46,7 @@ otherwise a list or vector with one element per record. With a \code{handler},
 Each non-empty line is parsed as one JSON record. Supply a \code{handler} to
 process the input page by page without collecting all of it in memory.
 Records are simplified as the elements of one JSON array would be by
-\code{\link[jsonlite:fromJSON]{jsonlite::fromJSON()}}; with a \code{handler}, each page is simplified on its own.
+\code{\link[=fromJSON]{fromJSON()}}; with a \code{handler}, each page is simplified on its own.
 }
 \examples{
 path <- tempfile(fileext = ".ndjson")
@@ -60,5 +62,5 @@ total
 unlink(path)
 }
 \seealso{
-\code{\link[jsonlite:stream_in]{jsonlite::stream_out()}} to write newline-delimited JSON.
+\code{\link[=stream_out]{stream_out()}} to write newline-delimited JSON.
 }

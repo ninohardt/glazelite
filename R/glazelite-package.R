@@ -13,10 +13,11 @@
 #'   and [unbox()] marks single values that are written as scalars.
 #'
 #' @section Credits:
-#' All JSON encoding and parsing is done by Glaze, which is bundled with the
-#' package under the MIT license. Glaze in turn includes code from the
-#' 'fast_float', 'zmij' and 'xxh64' projects. See the file `COPYRIGHTS` in the
-#' installed package for details.
+#' glazelite builds its direct-to-R JSON reader and writer on the number
+#' formatting, number parsing, UTF-8 validation, escape and JSON formatting
+#' routines of Glaze, which is bundled with the package under the MIT license.
+#' Glaze in turn includes code from the 'fast_float', 'zmij' and 'xxh64'
+#' projects. See the file `COPYRIGHTS` in the installed package for details.
 #'
 #' @keywords internal
 #' @useDynLib glazelite, .registration = TRUE
