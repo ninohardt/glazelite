@@ -16,7 +16,8 @@ stream_in(
   verbose = FALSE,
   simplifyVector = TRUE,
   simplifyDataFrame = simplifyVector,
-  simplifyMatrix = simplifyVector
+  simplifyMatrix = simplifyVector,
+  nestedDataFrame = TRUE
 )
 ```
 
@@ -57,12 +58,20 @@ stream_in(
   Simplify regular arrays of arrays to matrices and higher-dimensional
   arrays. Has no effect unless `simplifyVector` is also `TRUE`.
 
+- nestedDataFrame:
+
+  In a data frame, whether a field that holds objects becomes a data
+  frame column, as in jsonlite, or, if `FALSE`, a list column of named
+  lists. Has no effect unless `simplifyDataFrame` is in effect. jsonlite
+  has no such argument.
+
 ## Value
 
 Without a `handler`, the collected records: a data frame when all
-records are objects with scalar fields and `simplifyDataFrame = TRUE`,
-otherwise a list or vector with one element per record. With a
-`handler`, `NULL`, invisibly.
+records are objects that can form one (see
+[`fromJSON()`](https://ninohardt.github.io/glazelite/reference/fromJSON.md))
+and `simplifyDataFrame = TRUE`, otherwise a list or vector with one
+element per record. With a `handler`, `NULL`, invisibly.
 
 ## See also
 

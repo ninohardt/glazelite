@@ -60,7 +60,8 @@ Records are simplified as the elements of one JSON array would be by
 <span>  verbose <span class="op">=</span> <span class="cn">FALSE</span>,</span>
 <span>  simplifyVector <span class="op">=</span> <span class="cn">TRUE</span>,</span>
 <span>  simplifyDataFrame <span class="op">=</span> <span class="va">simplifyVector</span>,</span>
-<span>  simplifyMatrix <span class="op">=</span> <span class="va">simplifyVector</span></span>
+<span>  simplifyMatrix <span class="op">=</span> <span class="va">simplifyVector</span>,</span>
+<span>  nestedDataFrame <span class="op">=</span> <span class="cn">TRUE</span></span>
 <span><span class="op">)</span></span></code></pre></div>
     </div>
 
@@ -103,13 +104,20 @@ effect unless <code>simplifyVector</code> is also <code>TRUE</code>.</p></dd>
 higher-dimensional arrays. Has no effect unless <code>simplifyVector</code> is also
 <code>TRUE</code>.</p></dd>
 
+
+<dt id="arg-nesteddataframe">nestedDataFrame<a class="anchor" aria-label="anchor" href="#arg-nesteddataframe"></a></dt>
+<dd><p>In a data frame, whether a field that holds objects
+becomes a data frame column, as in jsonlite, or, if <code>FALSE</code>, a list
+column of named lists. Has no effect unless <code>simplifyDataFrame</code> is in
+effect. jsonlite has no such argument.</p></dd>
+
 </dl></div>
     <div class="section level2">
     <h2 id="value">Value<a class="anchor" aria-label="anchor" href="#value"></a></h2>
     <p>Without a <code>handler</code>, the collected records: a data frame when all
-records are objects with scalar fields and <code>simplifyDataFrame = TRUE</code>,
-otherwise a list or vector with one element per record. With a <code>handler</code>,
-<code>NULL</code>, invisibly.</p>
+records are objects that can form one (see <code><a href="fromJSON.html">fromJSON()</a></code>) and
+<code>simplifyDataFrame = TRUE</code>, otherwise a list or vector with one element
+per record. With a <code>handler</code>, <code>NULL</code>, invisibly.</p>
     </div>
     <div class="section level2">
     <h2 id="see-also">See also<a class="anchor" aria-label="anchor" href="#see-also"></a></h2>

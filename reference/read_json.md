@@ -13,7 +13,8 @@ read_json(
   path,
   simplifyVector = FALSE,
   simplifyDataFrame = simplifyVector,
-  simplifyMatrix = simplifyVector
+  simplifyMatrix = simplifyVector,
+  nestedDataFrame = TRUE
 )
 ```
 
@@ -36,6 +37,13 @@ read_json(
 
   Simplify regular arrays of arrays to matrices and higher-dimensional
   arrays. Has no effect unless `simplifyVector` is also `TRUE`.
+
+- nestedDataFrame:
+
+  In a data frame, whether a field that holds objects becomes a data
+  frame column, as in jsonlite, or, if `FALSE`, a list column of named
+  lists. Has no effect unless `simplifyDataFrame` is in effect. jsonlite
+  has no such argument.
 
 ## Value
 

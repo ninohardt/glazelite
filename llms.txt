@@ -15,9 +15,9 @@ C++23 library by Stephen Berry.
 - **Familiar.** The function names and arguments of jsonlite, and the
   same JSON structure for vectors, arrays and data frames (see [A
   substitute for jsonlite](#a-substitute-for-jsonlite)).
-- **Fast.** In the [benchmarks below](#performance), glazelite was 14 to
-  41 times faster than jsonlite for numeric vectors and data frames, and
-  1.3 to 2.7 times faster than yyjsonr in six of seven tasks.
+- **Fast.** In the [benchmarks below](#performance), glazelite was 15 to
+  45 times faster than jsonlite for numeric vectors and data frames, and
+  1.3 to 2.9 times faster than yyjsonr in all seven tasks.
 - **Streams to disk.**
   [`write_json()`](https://ninohardt.github.io/glazelite/reference/write_json.md)
   and
@@ -188,22 +188,23 @@ differently.
 
 | Task | glazelite | yyjsonr | jsonlite | Gain over yyjsonr | Gain over jsonlite |
 |:---|---:|---:|---:|---:|---:|
-| Write 1e6 doubles | **49.5** | 83.1 | 971.0 | 1.7x | 20x |
-| Write 1000 x 1000 double matrix | **55.0** | 82.3 | 1067.5 | 1.5x | 19x |
-| Write data frame, 2e5 rows x 6 | **49.6** | 103.4 | 717.8 | 2.1x | 14x |
-| Write nested list, 2e4 records | **18.0** | 23.3 | 6907.8 | 1.3x | 384x |
-| Read 1e6 doubles | **35.0** | 48.6 | 1075.2 | 1.4x | 31x |
-| Read data frame, 2e5 rows x 6 | **39.4** | 105.7 | 1624.4 | 2.7x | 41x |
-| Read nested list, 2e4 records | 20.6 | **16.0** | 361.7 | 0.8x | 18x |
+| Write 1e6 doubles | **49.6** | 84.2 | 962.4 | 1.7x | 19x |
+| Write 1000 x 1000 double matrix | **54.8** | 83.1 | 1084.1 | 1.5x | 20x |
+| Write data frame, 2e5 rows x 6 | **49.5** | 103.9 | 719.9 | 2.1x | 15x |
+| Write nested list, 2e4 records | **18.2** | 23.8 | 6929.9 | 1.3x | 381x |
+| Read 1e6 doubles | **34.5** | 48.2 | 1091.7 | 1.4x | 32x |
+| Read data frame, 2e5 rows x 6 | **36.8** | 106.0 | 1649.0 | 2.9x | 45x |
+| Read nested list, 2e4 records | **7.9** | 16.5 | 366.1 | 2.1x | 46x |
 
 The fastest time in each row is in bold. The gain columns give how many
 times faster glazelite was, that is the other package’s time divided by
-glazelite’s; a value below 1 means the other package was faster.
+glazelite’s.
 
-glazelite was the fastest package in six of the seven tasks: 1.3 to 2.7
-times faster than [yyjsonr](https://CRAN.R-project.org/package=yyjsonr)
-and 14 to 384 times faster than jsonlite. yyjsonr was faster at reading
-the nested records, where glazelite took 1.3 times as long.
+glazelite was the fastest package in all seven tasks: 1.3 to 2.9 times
+faster than [yyjsonr](https://CRAN.R-project.org/package=yyjsonr) and 15
+to 381 times faster than jsonlite. The nested records have a number, a
+string, an object and an array of strings each; glazelite and jsonlite
+return them as a data frame with a data frame column and a list column.
 
 To repeat the comparison, install all three packages and run the
 following from the repository root. The script generates the inputs with
@@ -273,15 +274,29 @@ glazelite does not cover all of jsonlite. What is missing or different:
 - Duplicated names in a list are written as they are; jsonlite makes
   them unique.
 - When reading, arrays of mixed types stay lists instead of being
-  coerced to character, and arrays of records whose fields hold arrays
-  or objects stay lists of records, where jsonlite returns a data frame
-  with list columns. The `flatten` argument is not available.
+  coerced to character, and so do arrays of records in which a field
+  holds scalars of different types, where jsonlite returns a data frame.
+  The `flatten` argument is not available.
 - Number spelling affects the R type. For example, `1e2` becomes `100L`,
   while `1.0` and `100e-2` become doubles.
 - [`fromJSON()`](https://ninohardt.github.io/glazelite/reference/fromJSON.md)
   reads a JSON string or a file path, but not a URL.
 - `serializeJSON()`, `rbind_pages()` and the base64 helpers are not
   provided.
+
+One argument has no counterpart in jsonlite. In a data frame, a field
+that holds objects becomes a data frame column with one column for every
+key, as in jsonlite. Where the keys are data, such as
+`{"id": 1, "score": {"ann": 3}}` in one record and
+`{"id": 2, "score": {"bob": 5}}` in the next, that column gets one
+mostly empty column per key, and a result of 8000 such records needs
+about 250 MB. With `nestedDataFrame = FALSE`,
+[`fromJSON()`](https://ninohardt.github.io/glazelite/reference/fromJSON.md),
+[`read_json()`](https://ninohardt.github.io/glazelite/reference/read_json.md)
+and
+[`stream_in()`](https://ninohardt.github.io/glazelite/reference/stream_in.md)
+return such a field as a list column of named lists, whose size grows
+with the input.
 
 ## Large files
 
