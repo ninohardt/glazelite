@@ -39,11 +39,13 @@ As in jsonlite, \code{read_json()} returns nested lists unless
 \code{simplifyVector = TRUE}.
 }
 \examples{
+\dontshow{if (glazelite_available()) withAutoprint(\{ # examplesIf}
 path <- tempfile(fileext = ".json")
 write_json(list(id = 1L, values = c(1.5, 2.5)), path, auto_unbox = TRUE)
 read_json(path)
 read_json(path, simplifyVector = TRUE)
 unlink(path)
+\dontshow{\}) # examplesIf}
 }
 \seealso{
 \code{\link[=write_json]{write_json()}} to write a JSON file, \code{\link[=stream_in]{stream_in()}} for

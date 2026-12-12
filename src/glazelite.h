@@ -10,6 +10,25 @@
 #include <exception>
 #include <stdexcept>
 
+// GLAZELITE_NO_BACKEND is defined when the C++ standard library is too old
+// for the bundled Glaze headers, which need the C++20 library concepts
+// (<concepts>). The known case is libc++ before LLVM 13, which is what the
+// macOS 11 SDK ships and what CRAN's Intel Mac binaries are built with.
+// The package then still builds and installs, but without the reader and
+// the writer: every entry point reports that glazelite cannot be used on
+// this system (see no_backend.cpp) and glazelite_available() returns FALSE.
+// Nothing else switches this on: any other build problem stays an error.
+// GLAZELITE_FORCE_NO_BACKEND builds this variant on any system, for testing.
+#if defined(__has_include)
+#if __has_include(<version>)
+#include <version>
+#endif
+#endif
+#if defined(GLAZELITE_FORCE_NO_BACKEND) || !defined(__cpp_lib_concepts) || \
+    __cpp_lib_concepts < 202002L || (defined(_LIBCPP_VERSION) && _LIBCPP_VERSION < 13000)
+#define GLAZELITE_NO_BACKEND 1
+#endif
+
 namespace glazelite {
 
 // R signals errors and interrupts with longjmp, which skips C++ destructors

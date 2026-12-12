@@ -19,6 +19,48 @@
 #' Glaze in turn includes code from the 'fast_float', 'zmij' and 'xxh64'
 #' projects. See the file `COPYRIGHTS` in the installed package for details.
 #'
+#' @section Systems where glazelite cannot run:
+#' Glaze needs a C++ standard library with the C++20 concepts. Where the
+#' package is built with an older one, it installs but cannot read or write
+#' JSON; see [glazelite_available()].
+#'
 #' @keywords internal
 #' @useDynLib glazelite, .registration = TRUE
 "_PACKAGE"
+
+#' Is glazelite usable on this system?
+#'
+#' glazelite is built on the 'Glaze' C++ library, which needs a C++ standard
+#' library that provides the C++20 concepts. Some build systems do not have
+#' one: the binary packages that CRAN builds for Intel Macs use the macOS 11
+#' SDK, whose standard library is too old. On such a system the package still
+#' installs, so that packages and scripts that merely mention it keep working,
+#' but it contains no JSON reader or writer. Every function that needs them,
+#' such as [toJSON()] and [fromJSON()], then stops with an error that says
+#' so, and a message is shown when the package is attached.
+#'
+#' Use this function to choose another JSON package where glazelite cannot
+#' run. Installing glazelite from source with a current compiler toolchain
+#' (for example a recent Xcode on macOS) gives a working package.
+#'
+#' @return `TRUE` if the package can read and write JSON, `FALSE` if it was
+#'   built without that ability.
+#' @examples
+#' glazelite_available()
+#'
+#' if (glazelite_available()) {
+#'   toJSON(1:3)
+#' }
+#' @export
+glazelite_available <- function() {
+  .Call(glazelite_has_backend)
+}
+
+.onAttach <- function(libname, pkgname) {
+  if (!glazelite_available()) {
+    packageStartupMessage(
+      "glazelite cannot read or write JSON on this system: it was built with ",
+      "a C++ standard library that is too old. See ?glazelite_available."
+    )
+  }
+}

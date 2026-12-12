@@ -30,10 +30,12 @@ strings are kept exactly as they are written. \code{validate()} tests whether a
 string is valid JSON.
 }
 \examples{
+\dontshow{if (glazelite_available()) withAutoprint(\{ # examplesIf}
 json <- toJSON(list(id = 1L, tags = c("a", "b")), auto_unbox = TRUE)
 prettify(json)
 prettify(json, indent = 2)
 minify('{ "id" : 1 , "tags" : [ "a", "b" ] }')
 validate(json)
 validate('{"id": 1')
+\dontshow{\}) # examplesIf}
 }

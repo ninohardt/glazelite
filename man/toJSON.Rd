@@ -81,6 +81,7 @@ unless \code{digits} is set, and missing numbers are written as \code{null} unle
 \code{na = "string"}.
 }
 \examples{
+\dontshow{if (glazelite_available()) withAutoprint(\{ # examplesIf}
 toJSON(c(1.5, NA, 3))
 toJSON(list(id = 1L, tags = c("a", "b")), auto_unbox = TRUE)
 toJSON(matrix(1:6, nrow = 2))
@@ -91,6 +92,7 @@ df <- data.frame(id = 1:2, group = factor(c("a", "b")),
 toJSON(df)
 toJSON(df, dataframe = "columns", factor = "integer", Date = "epoch")
 toJSON(df, pretty = TRUE)
+\dontshow{\}) # examplesIf}
 }
 \seealso{
 \code{\link[=fromJSON]{fromJSON()}} for the reverse conversion, \code{\link[=write_json]{write_json()}} to write

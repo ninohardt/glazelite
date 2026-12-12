@@ -1,4 +1,7 @@
 library(glazelite)
+# Nothing to test where the package was built without its reader and writer;
+# tests/availability.R covers that build.
+if (!glazelite_available()) quit(save = "no", status = 0)
 
 assert_json <- function(x, expected, ...) {
   stopifnot(identical(as.character(toJSON(x, ...)), expected))

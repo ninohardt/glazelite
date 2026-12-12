@@ -1,4 +1,7 @@
 #include "glazelite.h"
+
+#ifndef GLAZELITE_NO_BACKEND  // see glazelite.h and no_backend.cpp
+
 #include <R_ext/Arith.h>
 #include <Rversion.h>
 
@@ -1851,3 +1854,5 @@ extern "C" SEXP glazelite_stream_batch(SEXP x, SEXP path, SEXP opts, SEXP range)
     return R_NilValue;
   });
 }
+
+#endif  // GLAZELITE_NO_BACKEND

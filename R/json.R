@@ -43,7 +43,7 @@
 #'   [as.character()] to drop the class.
 #' @seealso [fromJSON()] for the reverse conversion, [write_json()] to write
 #'   to a file.
-#' @examples
+#' @examplesIf glazelite_available()
 #' toJSON(c(1.5, NA, 3))
 #' toJSON(list(id = 1L, tags = c("a", "b")), auto_unbox = TRUE)
 #' toJSON(matrix(1:6, nrow = 2))
@@ -92,7 +92,7 @@ print.glazelite_json <- function(x, ...) {
 #' @return The path, invisibly.
 #' @seealso [read_json()] to read the file back, [stream_out()] for
 #'   newline-delimited JSON.
-#' @examples
+#' @examplesIf glazelite_available()
 #' path <- tempfile(fileext = ".json")
 #' write_json(data.frame(id = 1:3, name = c("A", "B", "C")), path)
 #' readLines(path, warn = FALSE)
@@ -130,7 +130,7 @@ write_json <- function(x, path, ...) {
 #'   on one line.
 #' @return The path, invisibly, or `NULL` when writing to a connection.
 #' @seealso [stream_in()] to read newline-delimited JSON.
-#' @examples
+#' @examplesIf glazelite_available()
 #' path <- tempfile(fileext = ".ndjson")
 #'
 #' # One record per data-frame row
@@ -215,7 +215,7 @@ stream_out <- function(x, con, pagesize = 500L, verbose = FALSE, ...) {
 #' @param x An atomic vector of length one, or a data frame with one row.
 #' @return `x` with the additional class `"scalar"`; `NULL` is returned as is.
 #' @seealso The `auto_unbox` argument of [toJSON()].
-#' @examples
+#' @examplesIf glazelite_available()
 #' toJSON(list(id = unbox(1L), tags = "a"))
 #' toJSON(list(first = unbox(data.frame(id = 1L, name = "A"))))
 #' @export
@@ -334,7 +334,7 @@ unbox <- function(x) {
 #'   length-one character vector of class `c("glazelite_json", "json")`, and
 #'   raise an error when `txt` is not valid JSON. `validate()` returns `TRUE`
 #'   or `FALSE`; a `FALSE` result has an attribute `"err"` with a message.
-#' @examples
+#' @examplesIf glazelite_available()
 #' json <- toJSON(list(id = 1L, tags = c("a", "b")), auto_unbox = TRUE)
 #' prettify(json)
 #' prettify(json, indent = 2)
@@ -402,7 +402,7 @@ validate <- function(txt) {
 #'   JSON scalar; and `NULL` for JSON `null`.
 #' @seealso [toJSON()] for the reverse conversion, [read_json()] to parse a
 #'   file.
-#' @examples
+#' @examplesIf glazelite_available()
 #' fromJSON('{"id": 1, "tags": ["a", "b"], "ok": true}')
 #' fromJSON('[1, 2.5, null]')
 #' fromJSON('[[1, 2, 3], [4, 5, 6]]')
@@ -435,7 +435,7 @@ fromJSON <- function(txt, simplifyVector = TRUE,
 #' @inherit fromJSON return
 #' @seealso [write_json()] to write a JSON file, [stream_in()] for
 #'   newline-delimited JSON.
-#' @examples
+#' @examplesIf glazelite_available()
 #' path <- tempfile(fileext = ".json")
 #' write_json(list(id = 1L, values = c(1.5, 2.5)), path, auto_unbox = TRUE)
 #' read_json(path)
@@ -470,7 +470,7 @@ read_json <- function(path, simplifyVector = FALSE,
 #'   otherwise a list or vector with one element per record. With a `handler`,
 #'   `NULL`, invisibly.
 #' @seealso [stream_out()] to write newline-delimited JSON.
-#' @examples
+#' @examplesIf glazelite_available()
 #' path <- tempfile(fileext = ".ndjson")
 #' stream_out(data.frame(id = 1:5, value = c(0.5, 1.5, 2.5, 3.5, 4.5)), path)
 #'

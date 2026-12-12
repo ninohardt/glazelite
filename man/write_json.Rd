@@ -28,11 +28,13 @@ The document is first written to a temporary file in the directory of
 \code{path} is left untouched when writing fails.
 }
 \examples{
+\dontshow{if (glazelite_available()) withAutoprint(\{ # examplesIf}
 path <- tempfile(fileext = ".json")
 write_json(data.frame(id = 1:3, name = c("A", "B", "C")), path)
 readLines(path, warn = FALSE)
 read_json(path, simplifyVector = TRUE)
 unlink(path)
+\dontshow{\}) # examplesIf}
 }
 \seealso{
 \code{\link[=read_json]{read_json()}} to read the file back, \code{\link[=stream_out]{stream_out()}} for

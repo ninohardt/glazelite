@@ -1,6 +1,9 @@
 # Checks that do not depend on recorded results: properties that must hold
 # for any input, and regression tests for defects found in review.
 library(glazelite)
+# Nothing to test where the package was built without its reader and writer;
+# tests/availability.R covers that build.
+if (!glazelite_available()) quit(save = "no", status = 0)
 
 problems <- character()
 # `ok` is evaluated here, so that an unexpected error counts as a failure of

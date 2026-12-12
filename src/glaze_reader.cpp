@@ -1,4 +1,7 @@
 #include "glazelite.h"
+
+#ifndef GLAZELITE_NO_BACKEND  // see glazelite.h and no_backend.cpp
+
 #include <Rversion.h>
 
 #include <glaze/core/read.hpp>
@@ -2639,3 +2642,5 @@ extern "C" SEXP glazelite_prettify(SEXP txt, SEXP indent) {
     return json_string(out);
   });
 }
+
+#endif  // GLAZELITE_NO_BACKEND

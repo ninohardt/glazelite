@@ -12,6 +12,7 @@ extern SEXP glazelite_read_json(SEXP, SEXP, SEXP, SEXP);
 extern SEXP glazelite_validate(SEXP);
 extern SEXP glazelite_minify(SEXP);
 extern SEXP glazelite_prettify(SEXP, SEXP);
+extern SEXP glazelite_has_backend(void);
 
 static const R_CallMethodDef call_methods[] = {
   {"glazelite_to_json", (DL_FUNC) &glazelite_to_json, 2},
@@ -24,6 +25,7 @@ static const R_CallMethodDef call_methods[] = {
   {"glazelite_validate", (DL_FUNC) &glazelite_validate, 1},
   {"glazelite_minify", (DL_FUNC) &glazelite_minify, 1},
   {"glazelite_prettify", (DL_FUNC) &glazelite_prettify, 2},
+  {"glazelite_has_backend", (DL_FUNC) &glazelite_has_backend, 0},
   {NULL, NULL, 0}
 };
 

@@ -49,3 +49,4 @@ reference:
   - title: Package
     contents:
       - glazelite-package
+      - glazelite_available

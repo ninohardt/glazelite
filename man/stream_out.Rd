@@ -35,6 +35,7 @@ the same directory, which is moved into place once it is complete. When
 a connection that is not yet open is opened and closed again.
 }
 \examples{
+\dontshow{if (glazelite_available()) withAutoprint(\{ # examplesIf}
 path <- tempfile(fileext = ".ndjson")
 
 # One record per data-frame row
@@ -55,6 +56,7 @@ zipped <- tempfile(fileext = ".ndjson.gz")
 stream_out(data.frame(id = 1:3), gzfile(zipped))
 stream_in(gzfile(zipped))
 unlink(c(path, zipped))
+\dontshow{\}) # examplesIf}
 }
 \seealso{
 \code{\link[=stream_in]{stream_in()}} to read newline-delimited JSON.

@@ -2,6 +2,9 @@
 # released glazelite 0.1.2 (see tools/make-test-fixtures.R). A rewrite of
 # either must not change what users get.
 library(glazelite)
+# Nothing to test where the package was built without its reader and writer;
+# tests/availability.R covers that build.
+if (!glazelite_available()) quit(save = "no", status = 0)
 
 fixture <- readRDS(file.path("fixtures", "v0.1.2.rds"))
 failed <- function(x) inherits(x, "fixture_error")

@@ -19,8 +19,10 @@ scalar, without unboxing every length-one vector as \code{auto_unbox = TRUE}
 does. A data frame with one row is written as a single object.
 }
 \examples{
+\dontshow{if (glazelite_available()) withAutoprint(\{ # examplesIf}
 toJSON(list(id = unbox(1L), tags = "a"))
 toJSON(list(first = unbox(data.frame(id = 1L, name = "A"))))
+\dontshow{\}) # examplesIf}
 }
 \seealso{
 The \code{auto_unbox} argument of \code{\link[=toJSON]{toJSON()}}.

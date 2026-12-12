@@ -49,6 +49,7 @@ Records are simplified as the elements of one JSON array would be by
 \code{\link[=fromJSON]{fromJSON()}}; with a \code{handler}, each page is simplified on its own.
 }
 \examples{
+\dontshow{if (glazelite_available()) withAutoprint(\{ # examplesIf}
 path <- tempfile(fileext = ".ndjson")
 stream_out(data.frame(id = 1:5, value = c(0.5, 1.5, 2.5, 3.5, 4.5)), path)
 
@@ -60,6 +61,7 @@ stream_in(path, handler = function(page) total <<- total + sum(page$value),
           pagesize = 2)
 total
 unlink(path)
+\dontshow{\}) # examplesIf}
 }
 \seealso{
 \code{\link[=stream_out]{stream_out()}} to write newline-delimited JSON.

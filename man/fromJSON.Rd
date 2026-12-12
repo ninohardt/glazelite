@@ -54,11 +54,13 @@ records.
 }
 
 \examples{
+\dontshow{if (glazelite_available()) withAutoprint(\{ # examplesIf}
 fromJSON('{"id": 1, "tags": ["a", "b"], "ok": true}')
 fromJSON('[1, 2.5, null]')
 fromJSON('[[1, 2, 3], [4, 5, 6]]')
 fromJSON('[{"id": 1, "name": "A"}, {"id": 2, "name": "B"}]')
 fromJSON('[{"id": 1}, {"id": 2}]', simplifyDataFrame = FALSE)
+\dontshow{\}) # examplesIf}
 }
 \seealso{
 \code{\link[=toJSON]{toJSON()}} for the reverse conversion, \code{\link[=read_json]{read_json()}} to parse a

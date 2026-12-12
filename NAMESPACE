@@ -2,6 +2,7 @@
 
 S3method(print,glazelite_json)
 export(fromJSON)
+export(glazelite_available)
 export(minify)
 export(prettify)
 export(read_json)
