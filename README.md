@@ -177,7 +177,7 @@ the same JSON text. Packages may simplify nested records differently.
 | Write nested list, 2e4 records | **18.0** | 23.3 | 6907.8 | 1.3x | 384x |
 | Read 1e6 doubles | **35.0** | 48.6 | 1075.2 | 1.4x | 31x |
 | Read data frame, 2e5 rows x 6 | **39.4** | 105.7 | 1624.4 | 2.7x | 41x |
-| Read nested list, 2e4 records | 20.6 | **16.0** | 361.7 | 0.8x | 18x |
+| Read nested list, 2e4 records | 17.2 | **15.7** | 361.4 | 0.9x | 21x |
 
 The fastest time in each row is in bold. The gain columns give how many
 times faster glazelite was, that is the other package's time divided by
@@ -186,7 +186,7 @@ glazelite's; a value below 1 means the other package was faster.
 glazelite was the fastest package in six of the seven tasks: 1.3 to 2.7
 times faster than [yyjsonr](https://CRAN.R-project.org/package=yyjsonr) and
 14 to 384 times faster than jsonlite. yyjsonr was faster at reading the
-nested records, where glazelite took 1.3 times as long.
+nested records, where glazelite took 1.1 times as long.
 
 To repeat the comparison, install all three packages and run the following
 from the repository root. The script generates the inputs

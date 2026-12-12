@@ -365,7 +365,27 @@ class protected_str_vec {
     return vec_;
   }
 
+  // For a vector that is used as a reusable buffer: returns a fresh STRSXP
+  // holding the first `len` elements and leaves the buffer to be overwritten.
+  // The elements stay referenced by the buffer while the result is allocated.
+  // A buffer that one long array has grown is given up, so that it does not
+  // keep that memory for the rest of the parse.
+  // Kept out of line: inlined, it slowed the number paths of parse_atomic_array().
+  GLZ_NO_INLINE SEXP copy_out(R_xlen_t len) {
+    SEXP out = Rf_allocVector(STRSXP, len);
+    for (R_xlen_t i = 0; i < len; ++i) SET_STRING_ELT(out, i, STRING_ELT(vec_, i));
+    if (cap_ > kKeepCap) {
+      PROTECT(out);
+      REPROTECT(vec_ = Rf_allocVector(STRSXP, kKeepCap), idx_);
+      cap_ = kKeepCap;
+      UNPROTECT(1);
+    }
+    return out;
+  }
+
   SEXP raw() const noexcept { return vec_; }
+
+  static constexpr R_xlen_t kKeepCap = 1024;
 
  private:
   SEXP vec_;
@@ -581,6 +601,10 @@ class direct_parser {
   std::string str_buf_;
   raw_vec<int> tmp_ints_;
   raw_vec<double> tmp_reals_;
+  // String counterpart of the two buffers above, for arrays below the top
+  // level: a document with many short string arrays would otherwise allocate
+  // and protect a growable vector for each of them.
+  protected_str_vec tmp_strs_{64};
   charsxp_cache cache_;
   names_cache names_cache_;
   sexp_stack stack_;
@@ -1014,7 +1038,10 @@ class direct_parser {
     raw_vec<double>& reals = tmp_reals_;
     ints.clear();
     reals.clear();
-    std::unique_ptr<protected_str_vec> strs;
+    // The top-level array is built in place at its estimated size; nested
+    // arrays collect their strings in tmp_strs_ and copy them out at the end.
+    std::unique_ptr<protected_str_vec> own_strs;
+    protected_str_vec* strs = nullptr;
     R_xlen_t str_len = 0;
 
     const size_t top_hint = (depth == 0 && end_ > it_)
@@ -1068,8 +1095,13 @@ class direct_parser {
         bool raw;
         parse_string(sv, raw);
         m = mode::str;
-        strs = std::make_unique<protected_str_vec>(
-            static_cast<R_xlen_t>(std::max<size_t>(top_hint, null_count + 1)));
+        if (depth == 0) {
+          own_strs = std::make_unique<protected_str_vec>(
+              static_cast<R_xlen_t>(std::max<size_t>(top_hint, null_count + 1)));
+          strs = own_strs.get();
+        } else {
+          strs = &tmp_strs_;
+        }
         strs->fill_na(0, static_cast<R_xlen_t>(null_count));
         strs->set(static_cast<R_xlen_t>(null_count), cache_.intern(sv.data(), sv.size()));
         str_len = static_cast<R_xlen_t>(null_count + 1);
@@ -1285,7 +1317,7 @@ class direct_parser {
         return out;
       }
       case mode::str:
-        return strs->finalize(str_len);
+        return own_strs ? own_strs->finalize(str_len) : tmp_strs_.copy_out(str_len);
       default:
         return R_NilValue;
     }
