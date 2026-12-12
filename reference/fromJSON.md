@@ -48,10 +48,12 @@ JSON scalar; and `NULL` for JSON `null`.
 
 With `simplifyVector = TRUE`, an array whose elements are all strings,
 all booleans or all numbers (apart from `null`) becomes a character,
-logical, integer or double vector. Numbers are integers when every one
-of them is a whole number that fits R's integer type, and doubles
-otherwise. Arrays that mix these types, contain objects, or contain only
-`null` stay lists.
+logical, integer or double vector. Numbers without a decimal point or a
+negative exponent become integers when they fit R's integer range. For
+example, `1e2` becomes `100L`, while `1.0` and `100e-2` are doubles. A
+single double makes the entire numeric vector a double vector. Arrays
+that mix these types, contain objects, or contain only `null` stay
+lists.
 
 With `simplifyMatrix = TRUE`, arrays of equally long arrays of scalars
 of one type become a matrix, with one row per inner array. Deeper

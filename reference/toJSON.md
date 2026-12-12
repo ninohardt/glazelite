@@ -97,7 +97,10 @@ toJSON(
 - rownames:
 
   Whether row names of data frames are written, as a `_row` field. The
-  default, `NULL`, writes character row names but not automatic ones.
+  default, `NULL`, writes character row names but not automatic ones. If
+  a column is itself named `_row`, the row names are written in its
+  place, as in jsonlite, and a warning is given; rename the column or
+  set `rownames = FALSE` to keep it.
 
 ## Value
 

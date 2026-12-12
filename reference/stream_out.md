@@ -23,7 +23,8 @@ stream_out(x, con, pagesize = 500L, verbose = FALSE, ...)
 
 - pagesize:
 
-  Number of records written to a connection at a time.
+  Positive whole number of records written to a connection at a time, up
+  to `.Machine$integer.max`.
 
 - verbose:
 

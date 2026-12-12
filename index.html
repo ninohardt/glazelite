@@ -74,7 +74,7 @@
 <li>
 <strong>Familiar.</strong> The function names and arguments of jsonlite, and the same JSON structure for vectors, arrays and data frames (see <a href="#a-substitute-for-jsonlite">A substitute for jsonlite</a>).</li>
 <li>
-<strong>Fast.</strong> Typically 15 to 30 times faster than jsonlite for vectors and data frames, and far more for nested lists (see <a href="#performance">Performance</a>).</li>
+<strong>Fast.</strong> In the <a href="#performance">benchmarks below</a>, glazelite was 14 to 41 times faster than jsonlite for numeric vectors and data frames, and 1.3 to 2.7 times faster than yyjsonr in six of seven tasks.</li>
 <li>
 <strong>Streams to disk.</strong> <code><a href="reference/write_json.html">write_json()</a></code> and <code><a href="reference/stream_out.html">stream_out()</a></code> write incrementally, so a document can be larger than a single R string, which is limited to 2 GB.</li>
 <li>
@@ -93,7 +93,7 @@
 <span><span class="co"># install.packages("remotes")</span></span>
 <span><span class="fu">remotes</span><span class="fu">::</span><span class="fu">install_github</span><span class="op">(</span><span class="st">"ninohardt/glazelite"</span><span class="op">)</span></span></code></pre></div>
 <p>Building from source needs R 4.3.0 or later and a C++23 compiler; upstream Glaze currently tests with GCC 13+ and Clang 19+.</p>
-<p>Where the C++ standard library is too old for Glaze, the package installs but cannot read or write JSON, and <code><a href="reference/glazelite_available.html">glazelite_available()</a></code> returns <code>FALSE</code>. This applies to the binary packages that CRAN builds for Intel Macs; installing from source with a current Xcode gives a working package there.</p>
+<p>Where the C++ standard library is too old for Glaze, the package installs but cannot read or write JSON, and <code><a href="reference/glazelite_available.html">glazelite_available()</a></code> returns <code>FALSE</code>. This can affect CRAN binaries for Intel Macs. With a recent Xcode and SDK, try a source installation and check the result in a fresh R session with <code><a href="reference/glazelite_available.html">glazelite::glazelite_available()</a></code>. On an unavailable build, streaming calls stop before opening a connection or consuming an iterator.</p>
 </div>
 <div class="section level2">
 <h2 id="usage">Usage<a class="anchor" aria-label="anchor" href="#usage"></a>
@@ -198,66 +198,93 @@
 <div class="section level2">
 <h2 id="performance">Performance<a class="anchor" aria-label="anchor" href="#performance"></a>
 </h2>
-<p>Milliseconds per call on one Windows 10 machine (R 4.5.2, GCC 14.2, glazelite 0.2.0, yyjsonr 0.1.22, jsonlite 2.0.0), converting in memory with <code><a href="reference/toJSON.html">toJSON()</a></code> / <code><a href="reference/fromJSON.html">fromJSON()</a></code> and their counterparts. jsonlite was called with <code>digits = NA</code>. Treat the numbers as indicative only.</p>
-<table class="table">
+<p>Median milliseconds per call over five runs after one warm-up on Windows 10 x64 with R 4.5.2, GCC 14.2, glazelite 0.2.0, yyjsonr 0.1.22 and jsonlite 2.0.0. Timings vary by machine and workload. Each writer used <code>auto_unbox = TRUE</code>, with <code>digits = NA</code> for jsonlite. All readers received the same JSON text. Packages may simplify nested records differently.</p>
+<table style="width:100%;" class="table">
+<colgroup>
+<col width="16%">
+<col width="16%">
+<col width="16%">
+<col width="16%">
+<col width="16%">
+<col width="16%">
+</colgroup>
 <thead><tr>
-<th>Task</th>
+<th align="left">Task</th>
 <th align="right">glazelite</th>
 <th align="right">yyjsonr</th>
 <th align="right">jsonlite</th>
+<th align="right">Gain over yyjsonr</th>
+<th align="right">Gain over jsonlite</th>
 </tr></thead>
 <tbody>
 <tr>
-<td>Write 1e6 doubles</td>
-<td align="right">50</td>
-<td align="right">78</td>
-<td align="right">970</td>
+<td align="left">Write 1e6 doubles</td>
+<td align="right"><strong>49.5</strong></td>
+<td align="right">83.1</td>
+<td align="right">971.0</td>
+<td align="right">1.7x</td>
+<td align="right">20x</td>
 </tr>
 <tr>
-<td>Write 1000 x 1000 double matrix</td>
-<td align="right">51</td>
-<td align="right">78</td>
-<td align="right">1050</td>
+<td align="left">Write 1000 x 1000 double matrix</td>
+<td align="right"><strong>55.0</strong></td>
+<td align="right">82.3</td>
+<td align="right">1067.5</td>
+<td align="right">1.5x</td>
+<td align="right">19x</td>
 </tr>
 <tr>
-<td>Write data frame, 2e5 rows x 6</td>
-<td align="right">55</td>
-<td align="right">113</td>
-<td align="right">800</td>
+<td align="left">Write data frame, 2e5 rows x 6</td>
+<td align="right"><strong>49.6</strong></td>
+<td align="right">103.4</td>
+<td align="right">717.8</td>
+<td align="right">2.1x</td>
+<td align="right">14x</td>
 </tr>
 <tr>
-<td>Write nested list, 2e4 records</td>
-<td align="right">14</td>
-<td align="right">17</td>
-<td align="right">6550</td>
+<td align="left">Write nested list, 2e4 records</td>
+<td align="right"><strong>18.0</strong></td>
+<td align="right">23.3</td>
+<td align="right">6907.8</td>
+<td align="right">1.3x</td>
+<td align="right">384x</td>
 </tr>
 <tr>
-<td>Read 1e6 doubles</td>
-<td align="right">35</td>
-<td align="right">50</td>
-<td align="right">1080</td>
+<td align="left">Read 1e6 doubles</td>
+<td align="right"><strong>35.0</strong></td>
+<td align="right">48.6</td>
+<td align="right">1075.2</td>
+<td align="right">1.4x</td>
+<td align="right">31x</td>
 </tr>
 <tr>
-<td>Read data frame, 2e5 rows x 6</td>
-<td align="right">59</td>
-<td align="right">129</td>
-<td align="right">1680</td>
+<td align="left">Read data frame, 2e5 rows x 6</td>
+<td align="right"><strong>39.4</strong></td>
+<td align="right">105.7</td>
+<td align="right">1624.4</td>
+<td align="right">2.7x</td>
+<td align="right">41x</td>
 </tr>
 <tr>
-<td>Read nested list, 2e4 records</td>
-<td align="right">18</td>
-<td align="right">14</td>
-<td align="right">350</td>
+<td align="left">Read nested list, 2e4 records</td>
+<td align="right">20.6</td>
+<td align="right"><strong>16.0</strong></td>
+<td align="right">361.7</td>
+<td align="right">0.8x</td>
+<td align="right">18x</td>
 </tr>
 </tbody>
 </table>
-<p><a href="https://CRAN.R-project.org/package=yyjsonr" class="external-link">yyjsonr</a> is in the same range: glazelite is ahead in six of these seven tasks and behind in one.</p>
+<p>The fastest time in each row is in bold. The gain columns give how many times faster glazelite was, that is the other package’s time divided by glazelite’s; a value below 1 means the other package was faster.</p>
+<p>glazelite was the fastest package in six of the seven tasks: 1.3 to 2.7 times faster than <a href="https://CRAN.R-project.org/package=yyjsonr" class="external-link">yyjsonr</a> and 14 to 384 times faster than jsonlite. yyjsonr was faster at reading the nested records, where glazelite took 1.3 times as long.</p>
+<p>To repeat the comparison, install all three packages and run the following from the repository root. The script generates the inputs with a fixed seed and also profiles a wide data frame on supported R builds.</p>
+<div class="sourceCode" id="cb8"><pre class="sourceCode sh"><code class="sourceCode bash"><span id="cb8-1"><a href="#cb8-1" tabindex="-1"></a><span class="ex">Rscript</span> tools/benchmark.R 5 glazelite,yyjsonr,jsonlite</span></code></pre></div>
 </div>
 <div class="section level2">
 <h2 id="a-substitute-for-jsonlite">A substitute for jsonlite<a class="anchor" aria-label="anchor" href="#a-substitute-for-jsonlite"></a>
 </h2>
 <p>glazelite uses jsonlite’s function names and argument names, so common code keeps working when <code><a href="https://jeroen.r-universe.dev/jsonlite" class="external-link">library(jsonlite)</a></code> is replaced with <code><a href="https://ninohardt.github.io/glazelite/">library(glazelite)</a></code>. That covers <code><a href="reference/toJSON.html">toJSON()</a></code>, <code><a href="reference/fromJSON.html">fromJSON()</a></code>, <code><a href="reference/write_json.html">write_json()</a></code>, <code><a href="reference/read_json.html">read_json()</a></code>, <code><a href="reference/stream_in.html">stream_in()</a></code>, <code><a href="reference/stream_out.html">stream_out()</a></code>, <code><a href="reference/unbox.html">unbox()</a></code>, <code><a href="reference/prettify.html">prettify()</a></code>, <code><a href="reference/prettify.html">minify()</a></code> and <code><a href="reference/prettify.html">validate()</a></code>.</p>
-<p>The JSON has the same structure as jsonlite’s for vectors, arrays of every shape, lists, dates and date-times, and all data frame layouts including row names. With <code>digits</code> set, numbers are rounded and written exactly as jsonlite writes them. The package’s tests check all of this against jsonlite.</p>
+<p>The compatibility tests compare vectors, arrays, lists, dates, date-times, data frame layouts, row names and numeric rounding with jsonlite. When a data frame has a column named <code>_row</code> and its row names are written, the row names take the place of that column, as in jsonlite; glazelite also warns.</p>
 <p>Two defaults differ on purpose:</p>
 <ul>
 <li>Numbers keep full precision: every double is written as the shortest text that reads back to the same value. jsonlite rounds to four decimal digits by default, so <code>toJSON(pi)</code> is <code>[3.1416]</code> there and <code>[3.141592653589793]</code> here. Use <code>digits = 4</code> for jsonlite’s output.</li>
@@ -320,6 +347,7 @@
 <li>With the default <code>digits = NA</code>, exponents are written as <code>1E20</code> rather than <code>1e+20</code>. Both are valid JSON for the same number.</li>
 <li>Duplicated names in a list are written as they are; jsonlite makes them unique.</li>
 <li>When reading, arrays of mixed types stay lists instead of being coerced to character, and arrays of records whose fields hold arrays or objects stay lists of records, where jsonlite returns a data frame with list columns. The <code>flatten</code> argument is not available.</li>
+<li>Number spelling affects the R type. For example, <code>1e2</code> becomes <code>100L</code>, while <code>1.0</code> and <code>100e-2</code> become doubles.</li>
 <li>
 <code><a href="reference/fromJSON.html">fromJSON()</a></code> reads a JSON string or a file path, but not a URL.</li>
 <li>
@@ -331,7 +359,7 @@
 </h2>
 <p><code><a href="reference/toJSON.html">toJSON()</a></code> returns one R string and therefore cannot exceed R’s string limit. <code><a href="reference/write_json.html">write_json()</a></code> and <code><a href="reference/stream_out.html">stream_out()</a></code> do not have that limit: values are split and flushed to the file through an output buffer of about 64 KiB, including pretty-printed output. The R object being written must still fit in memory; with <code><a href="reference/stream_out.html">stream_out()</a></code> a generated batch need not be kept once it is written.</p>
 <p>On a Linux development machine, a batch generator wrote an NDJSON file of 2,181,230,740 bytes in 7.86 seconds with a peak process memory of about 64 MiB.</p>
-<p><code><a href="reference/read_json.html">read_json()</a></code> avoids loading the file as an R string, but the parsed result still occupies R memory.</p>
+<p><code><a href="reference/read_json.html">read_json()</a></code> holds the file in native memory while it builds the R result. For bounded memory with NDJSON, use <code><a href="reference/stream_in.html">stream_in()</a></code> with a handler and a positive whole number for <code>pagesize</code>. Embedded NUL bytes are errors. The final line may end without a newline.</p>
 </div>
 <div class="section level2">
 <h2 id="credits">Credits<a class="anchor" aria-label="anchor" href="#credits"></a>

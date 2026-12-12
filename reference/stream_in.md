@@ -36,7 +36,8 @@ stream_in(
 
 - pagesize:
 
-  Number of lines read per page when a `handler` is given.
+  Positive whole number of lines read per page when a `handler` is
+  given, up to `.Machine$integer.max`.
 
 - verbose:
 

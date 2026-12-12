@@ -51,10 +51,13 @@
 </ul></div>
 <div class="section level3">
 <h3 id="fixed-0-2-0">Fixed<a class="anchor" aria-label="anchor" href="#fixed-0-2-0"></a></h3>
-<ul><li>Control characters below U+0020 in strings, names and factor levels are written as <code>\u00XX</code> escapes. 0.1.2 wrote some of them unescaped, dropped others, or failed with an “embedded nul” error.</li>
-<li>Strings with <code>"bytes"</code> encoding are rejected cleanly via C++ exceptions in both the reader and writer, so a failed <code><a href="../reference/write_json.html">write_json()</a></code> or <code><a href="../reference/stream_out.html">stream_out()</a></code> always closes and removes its temporary file.</li>
-<li>
-<code><a href="../reference/read_json.html">read_json()</a></code> rejects truncated files that 0.1.2 accepted, such as a file containing only <code>[</code>.</li>
+<ul><li><p>Streaming functions check backend availability before opening connections, reading input or calling iterators. Both reject fractional page sizes.</p></li>
+<li><p>NDJSON connections, compressed inputs and handlers reject embedded NULs. A final record without a line ending is still accepted.</p></li>
+<li><p>When a data frame has a column named <code>_row</code> and its row names are written, the row names now take the place of that column, as in jsonlite, and a warning is given. 0.1.2 wrote the key <code>_row</code> twice. Rename the column or set <code>rownames = FALSE</code> to keep it.</p></li>
+<li><p>Data frame parsing limits speculative allocation to the initial columns and shares a 32 MiB reservation budget across them. A short first record no longer causes excessive preallocation for fields discovered later.</p></li>
+<li><p>Control characters below U+0020 in strings, names and factor levels are written as <code>\u00XX</code> escapes. 0.1.2 wrote some of them unescaped, dropped others, or failed with an “embedded nul” error.</p></li>
+<li><p>Strings with <code>"bytes"</code> encoding are rejected cleanly via C++ exceptions in both the reader and writer, so a failed <code><a href="../reference/write_json.html">write_json()</a></code> or <code><a href="../reference/stream_out.html">stream_out()</a></code> always closes and removes its temporary file.</p></li>
+<li><p><code><a href="../reference/read_json.html">read_json()</a></code> rejects truncated files that 0.1.2 accepted, such as a file containing only <code>[</code>.</p></li>
 </ul></div>
 <div class="section level3">
 <h3 id="changed-0-2-0">Changed<a class="anchor" aria-label="anchor" href="#changed-0-2-0"></a></h3>

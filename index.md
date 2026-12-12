@@ -15,9 +15,9 @@ C++23 library by Stephen Berry.
 - **Familiar.** The function names and arguments of jsonlite, and the
   same JSON structure for vectors, arrays and data frames (see [A
   substitute for jsonlite](#a-substitute-for-jsonlite)).
-- **Fast.** Typically 15 to 30 times faster than jsonlite for vectors
-  and data frames, and far more for nested lists (see
-  [Performance](#performance)).
+- **Fast.** In the [benchmarks below](#performance), glazelite was 14 to
+  41 times faster than jsonlite for numeric vectors and data frames, and
+  1.3 to 2.7 times faster than yyjsonr in six of seven tasks.
 - **Streams to disk.**
   [`write_json()`](https://ninohardt.github.io/glazelite/reference/write_json.md)
   and
@@ -46,9 +46,12 @@ upstream Glaze currently tests with GCC 13+ and Clang 19+.
 Where the C++ standard library is too old for Glaze, the package
 installs but cannot read or write JSON, and
 [`glazelite_available()`](https://ninohardt.github.io/glazelite/reference/glazelite_available.md)
-returns `FALSE`. This applies to the binary packages that CRAN builds
-for Intel Macs; installing from source with a current Xcode gives a
-working package there.
+returns `FALSE`. This can affect CRAN binaries for Intel Macs. With a
+recent Xcode and SDK, try a source installation and check the result in
+a fresh R session with
+[`glazelite::glazelite_available()`](https://ninohardt.github.io/glazelite/reference/glazelite_available.md).
+On an unavailable build, streaming calls stop before opening a
+connection or consuming an iterator.
 
 ## Usage
 
@@ -176,27 +179,39 @@ total
 
 ## Performance
 
-Milliseconds per call on one Windows 10 machine (R 4.5.2, GCC 14.2,
-glazelite 0.2.0, yyjsonr 0.1.22, jsonlite 2.0.0), converting in memory
-with
-[`toJSON()`](https://ninohardt.github.io/glazelite/reference/toJSON.md)
-/
-[`fromJSON()`](https://ninohardt.github.io/glazelite/reference/fromJSON.md)
-and their counterparts. jsonlite was called with `digits = NA`. Treat
-the numbers as indicative only.
+Median milliseconds per call over five runs after one warm-up on Windows
+10 x64 with R 4.5.2, GCC 14.2, glazelite 0.2.0, yyjsonr 0.1.22 and
+jsonlite 2.0.0. Timings vary by machine and workload. Each writer used
+`auto_unbox = TRUE`, with `digits = NA` for jsonlite. All readers
+received the same JSON text. Packages may simplify nested records
+differently.
 
-| Task                            | glazelite | yyjsonr | jsonlite |
-|---------------------------------|----------:|--------:|---------:|
-| Write 1e6 doubles               |        50 |      78 |      970 |
-| Write 1000 x 1000 double matrix |        51 |      78 |     1050 |
-| Write data frame, 2e5 rows x 6  |        55 |     113 |      800 |
-| Write nested list, 2e4 records  |        14 |      17 |     6550 |
-| Read 1e6 doubles                |        35 |      50 |     1080 |
-| Read data frame, 2e5 rows x 6   |        59 |     129 |     1680 |
-| Read nested list, 2e4 records   |        18 |      14 |      350 |
+| Task | glazelite | yyjsonr | jsonlite | Gain over yyjsonr | Gain over jsonlite |
+|:---|---:|---:|---:|---:|---:|
+| Write 1e6 doubles | **49.5** | 83.1 | 971.0 | 1.7x | 20x |
+| Write 1000 x 1000 double matrix | **55.0** | 82.3 | 1067.5 | 1.5x | 19x |
+| Write data frame, 2e5 rows x 6 | **49.6** | 103.4 | 717.8 | 2.1x | 14x |
+| Write nested list, 2e4 records | **18.0** | 23.3 | 6907.8 | 1.3x | 384x |
+| Read 1e6 doubles | **35.0** | 48.6 | 1075.2 | 1.4x | 31x |
+| Read data frame, 2e5 rows x 6 | **39.4** | 105.7 | 1624.4 | 2.7x | 41x |
+| Read nested list, 2e4 records | 20.6 | **16.0** | 361.7 | 0.8x | 18x |
 
-[yyjsonr](https://CRAN.R-project.org/package=yyjsonr) is in the same
-range: glazelite is ahead in six of these seven tasks and behind in one.
+The fastest time in each row is in bold. The gain columns give how many
+times faster glazelite was, that is the other package’s time divided by
+glazelite’s; a value below 1 means the other package was faster.
+
+glazelite was the fastest package in six of the seven tasks: 1.3 to 2.7
+times faster than [yyjsonr](https://CRAN.R-project.org/package=yyjsonr)
+and 14 to 384 times faster than jsonlite. yyjsonr was faster at reading
+the nested records, where glazelite took 1.3 times as long.
+
+To repeat the comparison, install all three packages and run the
+following from the repository root. The script generates the inputs with
+a fixed seed and also profiles a wide data frame on supported R builds.
+
+``` sh
+Rscript tools/benchmark.R 5 glazelite,yyjsonr,jsonlite
+```
 
 ## A substitute for jsonlite
 
@@ -218,11 +233,11 @@ covers
 and
 [`validate()`](https://ninohardt.github.io/glazelite/reference/prettify.md).
 
-The JSON has the same structure as jsonlite’s for vectors, arrays of
-every shape, lists, dates and date-times, and all data frame layouts
-including row names. With `digits` set, numbers are rounded and written
-exactly as jsonlite writes them. The package’s tests check all of this
-against jsonlite.
+The compatibility tests compare vectors, arrays, lists, dates,
+date-times, data frame layouts, row names and numeric rounding with
+jsonlite. When a data frame has a column named `_row` and its row names
+are written, the row names take the place of that column, as in
+jsonlite; glazelite also warns.
 
 Two defaults differ on purpose:
 
@@ -261,6 +276,8 @@ glazelite does not cover all of jsonlite. What is missing or different:
   coerced to character, and arrays of records whose fields hold arrays
   or objects stay lists of records, where jsonlite returns a data frame
   with list columns. The `flatten` argument is not available.
+- Number spelling affects the R type. For example, `1e2` becomes `100L`,
+  while `1.0` and `100e-2` become doubles.
 - [`fromJSON()`](https://ninohardt.github.io/glazelite/reference/fromJSON.md)
   reads a JSON string or a file path, but not a URL.
 - `serializeJSON()`, `rbind_pages()` and the base64 helpers are not
@@ -284,8 +301,11 @@ of 2,181,230,740 bytes in 7.86 seconds with a peak process memory of
 about 64 MiB.
 
 [`read_json()`](https://ninohardt.github.io/glazelite/reference/read_json.md)
-avoids loading the file as an R string, but the parsed result still
-occupies R memory.
+holds the file in native memory while it builds the R result. For
+bounded memory with NDJSON, use
+[`stream_in()`](https://ninohardt.github.io/glazelite/reference/stream_in.md)
+with a handler and a positive whole number for `pagesize`. Embedded NUL
+bytes are errors. The final line may end without a newline.
 
 ## Credits
 

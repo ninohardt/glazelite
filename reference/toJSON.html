@@ -135,7 +135,9 @@ point or exponent in finite double output.</p></dd>
 <dt id="arg-rownames">rownames<a class="anchor" aria-label="anchor" href="#arg-rownames"></a></dt>
 <dd><p>Whether row names of data frames are written, as a <code>_row</code>
 field. The default, <code>NULL</code>, writes character row names but not automatic
-ones.</p></dd>
+ones. If a column is itself named <code>_row</code>, the row names are written in
+its place, as in jsonlite, and a warning is given; rename the column or
+set <code>rownames = FALSE</code> to keep it.</p></dd>
 
 </dl></div>
     <div class="section level2">
