@@ -1,10 +1,10 @@
 # Parse a JSON file with Glaze
 
-This avoids loading the file as an R string, but the parsed R object
-still occupies memory. A JSON token longer than the native input window
-is not supported; use
-[`jsonlite::stream_in()`](https://rdrr.io/pkg/jsonlite/man/stream_in.html)
-for NDJSON records.
+Reads the file into native memory and parses it directly without loading
+it as an R string, so files larger than R's 2 GB string limit can be
+read as long as the file and the parsed R object fit in memory. Use
+[`stream_in()`](https://ninohardt.github.io/glazelite/reference/stream_in.md)
+with a `handler` to process large NDJSON files page by page.
 
 ## Usage
 
@@ -50,9 +50,9 @@ As in jsonlite, `read_json()` returns nested lists unless
 
 ## See also
 
-[`jsonlite::write_json()`](https://rdrr.io/pkg/jsonlite/man/read_json.html)
+[`write_json()`](https://ninohardt.github.io/glazelite/reference/write_json.md)
 to write a JSON file,
-[`jsonlite::stream_in()`](https://rdrr.io/pkg/jsonlite/man/stream_in.html)
+[`stream_in()`](https://ninohardt.github.io/glazelite/reference/stream_in.md)
 for newline-delimited JSON.
 
 ## Examples

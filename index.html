@@ -29,7 +29,7 @@
 
     <a class="navbar-brand me-2" href="index.html">glazelite</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.1.2.9000</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.2.0</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -69,12 +69,12 @@
 <!-- badges: start -->
 
 <p>Fast JSON reading and writing for R, built on the <a href="https://github.com/stephenberry/glaze" class="external-link">Glaze</a> C++ library.</p>
-<p>glazelite offers the familiar <code><a href="reference/toJSON.html">toJSON()</a></code> / <code><a href="reference/fromJSON.html">fromJSON()</a></code> interface of <a href="https://CRAN.R-project.org/package=jsonlite" class="external-link">jsonlite</a> for the common cases, with the encoding and parsing done by Glaze, a header-only C++23 library by Stephen Berry.</p>
+<p>glazelite offers the familiar <code><a href="reference/toJSON.html">toJSON()</a></code> / <code><a href="reference/fromJSON.html">fromJSON()</a></code> interface of <a href="https://CRAN.R-project.org/package=jsonlite" class="external-link">jsonlite</a> for the common cases, combining direct-to-R C++23 serialization and parsing with the number, UTF-8 and formatting primitives of Glaze, a header-only C++23 library by Stephen Berry.</p>
 <ul>
 <li>
 <strong>Familiar.</strong> The function names and arguments of jsonlite, and the same JSON structure for vectors, arrays and data frames (see <a href="#a-substitute-for-jsonlite">A substitute for jsonlite</a>).</li>
 <li>
-<strong>Fast.</strong> Typically 5 to 10 times faster than jsonlite for vectors and data frames, and far more for nested lists (see <a href="#performance">Performance</a>).</li>
+<strong>Fast.</strong> Typically 15 to 30 times faster than jsonlite for vectors and data frames, and far more for nested lists (see <a href="#performance">Performance</a>).</li>
 <li>
 <strong>Streams to disk.</strong> <code><a href="reference/write_json.html">write_json()</a></code> and <code><a href="reference/stream_out.html">stream_out()</a></code> write incrementally, so a document can be larger than a single R string, which is limited to 2 GB.</li>
 <li>
@@ -197,7 +197,7 @@
 <div class="section level2">
 <h2 id="performance">Performance<a class="anchor" aria-label="anchor" href="#performance"></a>
 </h2>
-<p>Median of seven runs in seconds on one Windows 10 machine (R 4.5.2, GCC 14.2, glazelite 0.1.2, yyjsonr 0.1.22, jsonlite 2.0.0), converting in memory with <code><a href="reference/toJSON.html">toJSON()</a></code> / <code><a href="reference/fromJSON.html">fromJSON()</a></code> and their counterparts. jsonlite was called with <code>digits = NA</code>. Treat the numbers as indicative only.</p>
+<p>Milliseconds per call on one Windows 10 machine (R 4.5.2, GCC 14.2, glazelite 0.2.0, yyjsonr 0.1.22, jsonlite 2.0.0), converting in memory with <code><a href="reference/toJSON.html">toJSON()</a></code> / <code><a href="reference/fromJSON.html">fromJSON()</a></code> and their counterparts. jsonlite was called with <code>digits = NA</code>. Treat the numbers as indicative only.</p>
 <table class="table">
 <thead><tr>
 <th>Task</th>
@@ -208,49 +208,49 @@
 <tbody>
 <tr>
 <td>Write 1e6 doubles</td>
-<td align="right">0.09</td>
-<td align="right">0.07</td>
-<td align="right">0.86</td>
+<td align="right">50</td>
+<td align="right">78</td>
+<td align="right">970</td>
 </tr>
 <tr>
 <td>Write 1000 x 1000 double matrix</td>
-<td align="right">0.09</td>
-<td align="right">0.08</td>
-<td align="right">0.93</td>
+<td align="right">51</td>
+<td align="right">78</td>
+<td align="right">1050</td>
 </tr>
 <tr>
 <td>Write data frame, 2e5 rows x 6</td>
-<td align="right">0.17</td>
-<td align="right">0.11</td>
-<td align="right">0.81</td>
+<td align="right">55</td>
+<td align="right">113</td>
+<td align="right">800</td>
 </tr>
 <tr>
 <td>Write nested list, 2e4 records</td>
-<td align="right">0.02</td>
-<td align="right">0.02</td>
-<td align="right">5.69</td>
+<td align="right">14</td>
+<td align="right">17</td>
+<td align="right">6550</td>
 </tr>
 <tr>
 <td>Read 1e6 doubles</td>
-<td align="right">0.08</td>
-<td align="right">0.03</td>
-<td align="right">0.94</td>
+<td align="right">35</td>
+<td align="right">50</td>
+<td align="right">1080</td>
 </tr>
 <tr>
 <td>Read data frame, 2e5 rows x 6</td>
-<td align="right">0.25</td>
-<td align="right">0.11</td>
-<td align="right">1.53</td>
+<td align="right">59</td>
+<td align="right">129</td>
+<td align="right">1680</td>
 </tr>
 <tr>
 <td>Read nested list, 2e4 records</td>
-<td align="right">0.04</td>
-<td align="right">0.01</td>
-<td align="right">0.30</td>
+<td align="right">18</td>
+<td align="right">14</td>
+<td align="right">350</td>
 </tr>
 </tbody>
 </table>
-<p><a href="https://CRAN.R-project.org/package=yyjsonr" class="external-link">yyjsonr</a> is faster still, particularly for reading.</p>
+<p><a href="https://CRAN.R-project.org/package=yyjsonr" class="external-link">yyjsonr</a> is in the same range: glazelite is ahead in six of these seven tasks and behind in one.</p>
 </div>
 <div class="section level2">
 <h2 id="a-substitute-for-jsonlite">A substitute for jsonlite<a class="anchor" aria-label="anchor" href="#a-substitute-for-jsonlite"></a>
@@ -262,7 +262,7 @@
 <li>Numbers keep full precision: every double is written as the shortest text that reads back to the same value. jsonlite rounds to four decimal digits by default, so <code>toJSON(pi)</code> is <code>[3.1416]</code> there and <code>[3.141592653589793]</code> here. Use <code>digits = 4</code> for jsonlite’s output.</li>
 <li>Missing and non-finite numbers are written as <code>null</code>. jsonlite writes the strings <code>"NA"</code>, <code>"NaN"</code> and <code>"Inf"</code>; <code>na = "string"</code> does the same here.</li>
 </ul>
-<p>yyjsonr, the fastest JSON package for R, makes a different trade-off: it has its own interface (<code>write_json_str()</code>, <code>read_json_str()</code>, options objects), and what it writes differs from jsonlite in places. With default options (jsonlite with <code>digits = NA</code>, yyjsonr 0.1.22):</p>
+<p>yyjsonr, another fast JSON package for R, makes a different trade-off: it has its own interface (<code>write_json_str()</code>, <code>read_json_str()</code>, options objects), and what it writes differs from jsonlite in places. With default options (jsonlite with <code>digits = NA</code>, yyjsonr 0.1.22):</p>
 <table class="table">
 <colgroup>
 <col width="23%">
@@ -335,7 +335,7 @@
 <div class="section level2">
 <h2 id="credits">Credits<a class="anchor" aria-label="anchor" href="#credits"></a>
 </h2>
-<p>All JSON encoding and parsing is done by <a href="https://github.com/stephenberry/glaze" class="external-link">Glaze</a>, a header-only C++ library by Stephen Berry, licensed under the MIT license. Glaze in turn contains code from <a href="https://github.com/fastfloat/fast_float" class="external-link">fast_float</a> (Daniel Lemire, João Paulo Magalhaes and contributors), <a href="https://github.com/vitaut/zmij" class="external-link">zmij</a> (Victor Zverovich) and a constexpr xxh64 implementation (Daniel Kirchner). Copyright holders and licenses are listed in <code>inst/COPYRIGHTS</code>.</p>
+<p>glazelite builds its direct-to-R JSON reader and writer on the number formatting, number parsing, UTF-8 validation, escape and JSON formatting routines of <a href="https://github.com/stephenberry/glaze" class="external-link">Glaze</a>, a header-only C++ library by Stephen Berry, licensed under the MIT license. Glaze in turn contains code from <a href="https://github.com/fastfloat/fast_float" class="external-link">fast_float</a> (Daniel Lemire, João Paulo Magalhaes and contributors), <a href="https://github.com/vitaut/zmij" class="external-link">zmij</a> (Victor Zverovich) and a constexpr xxh64 implementation (Daniel Kirchner). Copyright holders and licenses are listed in <code>inst/COPYRIGHTS</code>.</p>
 <p>The bundled Glaze headers are pinned to commit <code>c5ed7ddc249a2c3d15ede60f985adf447aa11ed3</code> under <code>inst/include/glaze</code>. Only the headers needed for JSON are included, and pragmas that suppress compiler diagnostics are removed to comply with CRAN policy; <code>tools/vendor-glaze.R</code> reproduces both steps from a Glaze checkout.</p>
 </div>
 <div class="section level2">
@@ -347,6 +347,7 @@
   </main><aside class="col-md-3"><div class="links">
 <h2 data-toc-skip>Links</h2>
 <ul class="list-unstyled">
+<li><a href="https://cloud.r-project.org/package=glazelite" class="external-link">View on CRAN</a></li>
 <li><a href="https://github.com/ninohardt/glazelite/" class="external-link">Browse source code</a></li>
 <li><a href="https://github.com/ninohardt/glazelite/issues" class="external-link">Report a bug</a></li>
 <li><a href="https://github.com/stephenberry/glaze" class="external-link">Glaze C++ library</a></li>

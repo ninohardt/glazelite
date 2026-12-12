@@ -11,7 +11,7 @@ subset of the 'jsonlite' interface:"><meta property="og:image" content="https://
 
     <a class="navbar-brand me-2" href="../index.html">glazelite</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.1.2.9000</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.2.0</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -52,22 +52,23 @@ subset of the 'jsonlite' interface:</p>
     <div class="section level2">
     <h2 id="details">Details<a class="anchor" aria-label="anchor" href="#details"></a></h2>
 
-<ul><li><p><code><a href="https://rdrr.io/pkg/jsonlite/man/fromJSON.html" class="external-link">jsonlite::toJSON()</a></code> and <code><a href="https://rdrr.io/pkg/jsonlite/man/fromJSON.html" class="external-link">jsonlite::fromJSON()</a></code> convert between R objects and JSON text.</p></li>
-<li><p><code><a href="https://rdrr.io/pkg/jsonlite/man/read_json.html" class="external-link">jsonlite::write_json()</a></code> and <code><a href="https://rdrr.io/pkg/jsonlite/man/read_json.html" class="external-link">jsonlite::read_json()</a></code> work directly on files. Writing is
+<ul><li><p><code><a href="toJSON.html">toJSON()</a></code> and <code><a href="fromJSON.html">fromJSON()</a></code> convert between R objects and JSON text.</p></li>
+<li><p><code><a href="write_json.html">write_json()</a></code> and <code><a href="read_json.html">read_json()</a></code> work directly on files. Writing is
 incremental, so a document may be larger than a single R string.</p></li>
-<li><p><code><a href="https://rdrr.io/pkg/jsonlite/man/stream_in.html" class="external-link">jsonlite::stream_out()</a></code> and <code><a href="https://rdrr.io/pkg/jsonlite/man/stream_in.html" class="external-link">jsonlite::stream_in()</a></code> write and read newline-delimited JSON
+<li><p><code><a href="stream_out.html">stream_out()</a></code> and <code><a href="stream_in.html">stream_in()</a></code> write and read newline-delimited JSON
 (NDJSON) in batches.</p></li>
-<li><p><code><a href="https://rdrr.io/pkg/jsonlite/man/prettify.html" class="external-link">jsonlite::prettify()</a></code>, <code><a href="https://rdrr.io/pkg/jsonlite/man/prettify.html" class="external-link">jsonlite::minify()</a></code> and <code><a href="https://rdrr.io/pkg/jsonlite/man/validate.html" class="external-link">jsonlite::validate()</a></code> reformat and check JSON text,
-and <code><a href="https://rdrr.io/pkg/jsonlite/man/unbox.html" class="external-link">jsonlite::unbox()</a></code> marks single values that are written as scalars.</p></li>
+<li><p><code><a href="prettify.html">prettify()</a></code>, <code><a href="prettify.html">minify()</a></code> and <code><a href="prettify.html">validate()</a></code> reformat and check JSON text,
+and <code><a href="unbox.html">unbox()</a></code> marks single values that are written as scalars.</p></li>
 </ul></div>
     <div class="section level2">
     <h2 id="credits">Credits<a class="anchor" aria-label="anchor" href="#credits"></a></h2>
 
 
-<p>All JSON encoding and parsing is done by Glaze, which is bundled with the
-package under the MIT license. Glaze in turn includes code from the
-'fast_float', 'zmij' and 'xxh64' projects. See the file <code>COPYRIGHTS</code> in the
-installed package for details.</p>
+<p>glazelite builds its direct-to-R JSON reader and writer on the number
+formatting, number parsing, UTF-8 validation, escape and JSON formatting
+routines of Glaze, which is bundled with the package under the MIT license.
+Glaze in turn includes code from the 'fast_float', 'zmij' and 'xxh64'
+projects. See the file <code>COPYRIGHTS</code> in the installed package for details.</p>
     </div>
     <div class="section level2">
     <h2 id="see-also">See also<a class="anchor" aria-label="anchor" href="#see-also"></a></h2>

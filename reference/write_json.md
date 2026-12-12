@@ -3,7 +3,7 @@
 The document is written incrementally. Its total size may exceed 2 GB;
 the input R object must still fit in R memory. For generated batches,
 use
-[`jsonlite::stream_out()`](https://rdrr.io/pkg/jsonlite/man/stream_in.html).
+[`stream_out()`](https://ninohardt.github.io/glazelite/reference/stream_out.md).
 
 ## Usage
 
@@ -16,7 +16,7 @@ write_json(x, path, ...)
 - x:
 
   An R object, as for
-  [`jsonlite::toJSON()`](https://rdrr.io/pkg/jsonlite/man/fromJSON.html).
+  [`toJSON()`](https://ninohardt.github.io/glazelite/reference/toJSON.md).
 
 - path:
 
@@ -25,7 +25,7 @@ write_json(x, path, ...)
 - ...:
 
   Options passed on to
-  [`jsonlite::toJSON()`](https://rdrr.io/pkg/jsonlite/man/fromJSON.html),
+  [`toJSON()`](https://ninohardt.github.io/glazelite/reference/toJSON.md),
   such as `auto_unbox`, `dataframe`, `digits` or `pretty`.
 
 ## Value
@@ -40,9 +40,9 @@ The document is first written to a temporary file in the directory of
 
 ## See also
 
-[`jsonlite::read_json()`](https://rdrr.io/pkg/jsonlite/man/read_json.html)
+[`read_json()`](https://ninohardt.github.io/glazelite/reference/read_json.md)
 to read the file back,
-[`jsonlite::stream_out()`](https://rdrr.io/pkg/jsonlite/man/stream_in.html)
+[`stream_out()`](https://ninohardt.github.io/glazelite/reference/stream_out.md)
 for newline-delimited JSON.
 
 ## Examples

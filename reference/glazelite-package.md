@@ -6,36 +6,38 @@ offers a subset of the 'jsonlite' interface:
 
 ## Details
 
-- [`jsonlite::toJSON()`](https://rdrr.io/pkg/jsonlite/man/fromJSON.html)
+- [`toJSON()`](https://ninohardt.github.io/glazelite/reference/toJSON.md)
   and
-  [`jsonlite::fromJSON()`](https://rdrr.io/pkg/jsonlite/man/fromJSON.html)
+  [`fromJSON()`](https://ninohardt.github.io/glazelite/reference/fromJSON.md)
   convert between R objects and JSON text.
 
-- [`jsonlite::write_json()`](https://rdrr.io/pkg/jsonlite/man/read_json.html)
+- [`write_json()`](https://ninohardt.github.io/glazelite/reference/write_json.md)
   and
-  [`jsonlite::read_json()`](https://rdrr.io/pkg/jsonlite/man/read_json.html)
+  [`read_json()`](https://ninohardt.github.io/glazelite/reference/read_json.md)
   work directly on files. Writing is incremental, so a document may be
   larger than a single R string.
 
-- [`jsonlite::stream_out()`](https://rdrr.io/pkg/jsonlite/man/stream_in.html)
+- [`stream_out()`](https://ninohardt.github.io/glazelite/reference/stream_out.md)
   and
-  [`jsonlite::stream_in()`](https://rdrr.io/pkg/jsonlite/man/stream_in.html)
+  [`stream_in()`](https://ninohardt.github.io/glazelite/reference/stream_in.md)
   write and read newline-delimited JSON (NDJSON) in batches.
 
-- [`jsonlite::prettify()`](https://rdrr.io/pkg/jsonlite/man/prettify.html),
-  [`jsonlite::minify()`](https://rdrr.io/pkg/jsonlite/man/prettify.html)
+- [`prettify()`](https://ninohardt.github.io/glazelite/reference/prettify.md),
+  [`minify()`](https://ninohardt.github.io/glazelite/reference/prettify.md)
   and
-  [`jsonlite::validate()`](https://rdrr.io/pkg/jsonlite/man/validate.html)
+  [`validate()`](https://ninohardt.github.io/glazelite/reference/prettify.md)
   reformat and check JSON text, and
-  [`jsonlite::unbox()`](https://rdrr.io/pkg/jsonlite/man/unbox.html)
+  [`unbox()`](https://ninohardt.github.io/glazelite/reference/unbox.md)
   marks single values that are written as scalars.
 
 ## Credits
 
-All JSON encoding and parsing is done by Glaze, which is bundled with
-the package under the MIT license. Glaze in turn includes code from the
-'fast_float', 'zmij' and 'xxh64' projects. See the file `COPYRIGHTS` in
-the installed package for details.
+glazelite builds its direct-to-R JSON reader and writer on the number
+formatting, number parsing, UTF-8 validation, escape and JSON formatting
+routines of Glaze, which is bundled with the package under the MIT
+license. Glaze in turn includes code from the 'fast_float', 'zmij' and
+'xxh64' projects. See the file `COPYRIGHTS` in the installed package for
+details.
 
 ## See also
 

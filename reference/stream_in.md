@@ -3,7 +3,7 @@
 Each non-empty line is parsed as one JSON record. Supply a `handler` to
 process the input page by page without collecting all of it in memory.
 Records are simplified as the elements of one JSON array would be by
-[`jsonlite::fromJSON()`](https://rdrr.io/pkg/jsonlite/man/fromJSON.html);
+[`fromJSON()`](https://ninohardt.github.io/glazelite/reference/fromJSON.md);
 with a `handler`, each page is simplified on its own.
 
 ## Usage
@@ -24,8 +24,10 @@ stream_in(
 
 - con:
 
-  An input path or an R connection. A connection that is not yet open is
-  opened for reading and closed again on exit.
+  An input path or an R connection. A path may name a file compressed
+  with gzip, bzip2 or xz, which is decompressed while reading. A
+  connection that is not yet open is opened for reading and closed again
+  on exit.
 
 - handler:
 
@@ -63,7 +65,7 @@ otherwise a list or vector with one element per record. With a
 
 ## See also
 
-[`jsonlite::stream_out()`](https://rdrr.io/pkg/jsonlite/man/stream_in.html)
+[`stream_out()`](https://ninohardt.github.io/glazelite/reference/stream_out.md)
 to write newline-delimited JSON.
 
 ## Examples

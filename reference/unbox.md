@@ -2,7 +2,7 @@
 
 By default a vector of length one is written as a JSON array with one
 element. `unbox()` marks a single value so that
-[`jsonlite::toJSON()`](https://rdrr.io/pkg/jsonlite/man/fromJSON.html)
+[`toJSON()`](https://ninohardt.github.io/glazelite/reference/toJSON.md)
 writes it as a scalar, without unboxing every length-one vector as
 `auto_unbox = TRUE` does. A data frame with one row is written as a
 single object.
@@ -26,7 +26,7 @@ unbox(x)
 ## See also
 
 The `auto_unbox` argument of
-[`jsonlite::toJSON()`](https://rdrr.io/pkg/jsonlite/man/fromJSON.html).
+[`toJSON()`](https://ninohardt.github.io/glazelite/reference/toJSON.md).
 
 ## Examples
 

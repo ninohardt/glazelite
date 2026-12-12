@@ -11,7 +11,7 @@ NA inside a simplified vector, matrix or data frame."><meta property="og:image" 
 
     <a class="navbar-brand me-2" href="../index.html">glazelite</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.1.2.9000</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.2.0</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -64,7 +64,7 @@ atomic vectors, matrices and data frames. JSON <code>null</code> becomes <code>N
 
 <dl><dt id="arg-txt">txt<a class="anchor" aria-label="anchor" href="#arg-txt"></a></dt>
 <dd><p>A length-one JSON string. If it names an existing file, that
-file is read with <code><a href="https://rdrr.io/pkg/jsonlite/man/read_json.html" class="external-link">jsonlite::read_json()</a></code>.</p></dd>
+file is read with <code><a href="read_json.html">read_json()</a></code>.</p></dd>
 
 
 <dt id="arg-simplifyvector">simplifyVector<a class="anchor" aria-label="anchor" href="#arg-simplifyvector"></a></dt>
@@ -100,7 +100,7 @@ mix these types, contain objects, or contain only <code>null</code> stay lists.<
 <p>With <code>simplifyMatrix = TRUE</code>, arrays of equally long arrays of scalars of
 one type become a matrix, with one row per inner array. Deeper regular
 nestings become arrays of three or more dimensions. This reverses what
-<code><a href="https://rdrr.io/pkg/jsonlite/man/fromJSON.html" class="external-link">jsonlite::toJSON()</a></code> writes for a matrix or an array.</p>
+<code><a href="toJSON.html">toJSON()</a></code> writes for a matrix or an array.</p>
 <p>With <code>simplifyDataFrame = TRUE</code>, an array of objects becomes a data frame
 when every field holds scalars of one type. Fields missing from a record
 are <code>NA</code>. Arrays of objects with nested or mixed-type fields stay lists of
@@ -108,7 +108,7 @@ records.</p>
     </div>
     <div class="section level2">
     <h2 id="see-also">See also<a class="anchor" aria-label="anchor" href="#see-also"></a></h2>
-    <div class="dont-index"><p><code><a href="https://rdrr.io/pkg/jsonlite/man/fromJSON.html" class="external-link">jsonlite::toJSON()</a></code> for the reverse conversion, <code><a href="https://rdrr.io/pkg/jsonlite/man/read_json.html" class="external-link">jsonlite::read_json()</a></code> to parse a
+    <div class="dont-index"><p><code><a href="toJSON.html">toJSON()</a></code> for the reverse conversion, <code><a href="read_json.html">read_json()</a></code> to parse a
 file.</p></div>
     </div>
 

@@ -2,7 +2,7 @@
 
 This function returns one R string, so it retains R's string-size limit.
 Use
-[`jsonlite::write_json()`](https://rdrr.io/pkg/jsonlite/man/read_json.html)
+[`write_json()`](https://ninohardt.github.io/glazelite/reference/write_json.md)
 for large output.
 
 ## Usage
@@ -68,8 +68,8 @@ toJSON(
 - auto_unbox:
 
   Whether length-one atomic vectors become scalars. Use
-  [`jsonlite::unbox()`](https://rdrr.io/pkg/jsonlite/man/unbox.html) to
-  mark individual values instead.
+  [`unbox()`](https://ninohardt.github.io/glazelite/reference/unbox.md)
+  to mark individual values instead.
 
 - digits:
 
@@ -115,9 +115,9 @@ and missing numbers are written as `null` unless `na = "string"`.
 
 ## See also
 
-[`jsonlite::fromJSON()`](https://rdrr.io/pkg/jsonlite/man/fromJSON.html)
+[`fromJSON()`](https://ninohardt.github.io/glazelite/reference/fromJSON.md)
 for the reverse conversion,
-[`jsonlite::write_json()`](https://rdrr.io/pkg/jsonlite/man/read_json.html)
+[`write_json()`](https://ninohardt.github.io/glazelite/reference/write_json.md)
 to write to a file.
 
 ## Examples

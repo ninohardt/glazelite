@@ -1,11 +1,62 @@
 # Changelog
 
-## glazelite (development version)
+## glazelite 0.2.0
 
+### Faster
+
+- Reading is 2 to 5 times faster than in 0.1.2.
+  [`fromJSON()`](https://ninohardt.github.io/glazelite/reference/fromJSON.md),
+  [`read_json()`](https://ninohardt.github.io/glazelite/reference/read_json.md)
+  and
+  [`stream_in()`](https://ninohardt.github.io/glazelite/reference/stream_in.md)
+  now parse in a single pass straight into R vectors, data frames and
+  lists, without building an intermediate document.
+  [`stream_in()`](https://ninohardt.github.io/glazelite/reference/stream_in.md)
+  on a file path without a `handler` reads the file directly in C++
+  instead of going through
+  [`readLines()`](https://rdrr.io/r/base/readLines.html).
+- Writing is 1.5 to 4 times faster. Numbers, strings, factors and data
+  frame rows are written through specialised paths into one buffer.
+
+### Fixed
+
+- Control characters below U+0020 in strings, names and factor levels
+  are written as `\u00XX` escapes. 0.1.2 wrote some of them unescaped,
+  dropped others, or failed with an “embedded nul” error.
+- Strings with `"bytes"` encoding are rejected cleanly via C++
+  exceptions in both the reader and writer, so a failed
+  [`write_json()`](https://ninohardt.github.io/glazelite/reference/write_json.md)
+  or
+  [`stream_out()`](https://ninohardt.github.io/glazelite/reference/stream_out.md)
+  always closes and removes its temporary file.
+- [`read_json()`](https://ninohardt.github.io/glazelite/reference/read_json.md)
+  rejects truncated files that 0.1.2 accepted, such as a file containing
+  only `[`.
+
+### Changed
+
+- Documents nested up to 1000 levels deep are read; the limit was 256.
+  [`prettify()`](https://ninohardt.github.io/glazelite/reference/prettify.md)
+  still supports 256 levels and reports an error beyond that.
+- [`read_json()`](https://ninohardt.github.io/glazelite/reference/read_json.md)
+  reads the whole file into memory before parsing. A single value, such
+  as a long string, is no longer limited to 1 MiB.
+- When one record of an array of records repeats a key, the result can
+  differ from 0.1.2: the column may get a different type, or the records
+  are returned as a list instead of a data frame. In a single object the
+  last value still wins.
 - The package title and description no longer put JSON in single quotes,
   as requested by CRAN.
 
+### Tests
+
+- `tests/regression.R` compares the reader and the writer with results
+  recorded from 0.1.2, and `tests/robustness.R` checks properties that
+  must hold for any input, including damaged documents.
+
 ## glazelite 0.1.2
+
+CRAN release: 2026-12-12
 
 First release on CRAN.
 

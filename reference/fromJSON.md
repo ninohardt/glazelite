@@ -22,7 +22,7 @@ fromJSON(
 
   A length-one JSON string. If it names an existing file, that file is
   read with
-  [`jsonlite::read_json()`](https://rdrr.io/pkg/jsonlite/man/read_json.html).
+  [`read_json()`](https://ninohardt.github.io/glazelite/reference/read_json.md).
 
 - simplifyVector:
 
@@ -57,7 +57,7 @@ With `simplifyMatrix = TRUE`, arrays of equally long arrays of scalars
 of one type become a matrix, with one row per inner array. Deeper
 regular nestings become arrays of three or more dimensions. This
 reverses what
-[`jsonlite::toJSON()`](https://rdrr.io/pkg/jsonlite/man/fromJSON.html)
+[`toJSON()`](https://ninohardt.github.io/glazelite/reference/toJSON.md)
 writes for a matrix or an array.
 
 With `simplifyDataFrame = TRUE`, an array of objects becomes a data
@@ -67,9 +67,9 @@ lists of records.
 
 ## See also
 
-[`jsonlite::toJSON()`](https://rdrr.io/pkg/jsonlite/man/fromJSON.html)
+[`toJSON()`](https://ninohardt.github.io/glazelite/reference/toJSON.md)
 for the reverse conversion,
-[`jsonlite::read_json()`](https://rdrr.io/pkg/jsonlite/man/read_json.html)
+[`read_json()`](https://ninohardt.github.io/glazelite/reference/read_json.md)
 to parse a file.
 
 ## Examples

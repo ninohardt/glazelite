@@ -32,7 +32,7 @@ stream_out(x, con, pagesize = 500L, verbose = FALSE, ...)
 - ...:
 
   Options passed on to
-  [`jsonlite::toJSON()`](https://rdrr.io/pkg/jsonlite/man/fromJSON.html),
+  [`toJSON()`](https://ninohardt.github.io/glazelite/reference/toJSON.md),
   such as `digits`, `factor` or `na`. `auto_unbox` defaults to `TRUE`
   here, and every record is written on one line.
 
@@ -49,7 +49,7 @@ a time; a connection that is not yet open is opened and closed again.
 
 ## See also
 
-[`jsonlite::stream_in()`](https://rdrr.io/pkg/jsonlite/man/stream_in.html)
+[`stream_in()`](https://ninohardt.github.io/glazelite/reference/stream_in.md)
 to read newline-delimited JSON.
 
 ## Examples
