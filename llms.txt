@@ -31,7 +31,7 @@ header-only C++23 library by Stephen Berry.
 
 ``` r
 
-# once the package is on CRAN
+# released version from CRAN
 install.packages("glazelite")
 
 # development version from GitHub

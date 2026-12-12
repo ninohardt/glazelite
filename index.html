@@ -29,7 +29,7 @@
 
     <a class="navbar-brand me-2" href="index.html">glazelite</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.1.2</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.1.2.9000</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -66,6 +66,8 @@
 <img src="logo.png" class="logo" alt=""><h1 id="glazelite-">glazelite <a class="anchor" aria-label="anchor" href="#glazelite-"></a>
 </h1>
 </div>
+<!-- badges: start -->
+
 <p>Fast JSON reading and writing for R, built on the <a href="https://github.com/stephenberry/glaze" class="external-link">Glaze</a> C++ library.</p>
 <p>glazelite offers the familiar <code><a href="reference/toJSON.html">toJSON()</a></code> / <code><a href="reference/fromJSON.html">fromJSON()</a></code> interface of <a href="https://CRAN.R-project.org/package=jsonlite" class="external-link">jsonlite</a> for the common cases, with the encoding and parsing done by Glaze, a header-only C++23 library by Stephen Berry.</p>
 <ul>
@@ -84,7 +86,7 @@
 <h2 id="installation">Installation<a class="anchor" aria-label="anchor" href="#installation"></a>
 </h2>
 <div class="sourceCode" id="cb1"><pre class="downlit sourceCode r">
-<code class="sourceCode R"><span><span class="co"># once the package is on CRAN</span></span>
+<code class="sourceCode R"><span><span class="co"># released version from CRAN</span></span>
 <span><span class="fu"><a href="https://rdrr.io/r/utils/install.packages.html" class="external-link">install.packages</a></span><span class="op">(</span><span class="st">"glazelite"</span><span class="op">)</span></span>
 <span></span>
 <span><span class="co"># development version from GitHub</span></span>
@@ -376,7 +378,13 @@
 </ul>
 </div>
 
-
+<div class="dev-status">
+<h2 data-toc-skip>Dev status</h2>
+<ul class="list-unstyled">
+<li><a href="https://CRAN.R-project.org/package=glazelite" class="external-link"><img src="https://www.r-pkg.org/badges/version/glazelite" alt="CRAN status"></a></li>
+<li><a href="https://github.com/ninohardt/glazelite/actions/workflows/R-CMD-check.yaml" class="external-link"><img src="https://github.com/ninohardt/glazelite/actions/workflows/R-CMD-check.yaml/badge.svg" alt="R-CMD-check"></a></li>
+</ul>
+</div>
 
   </aside>
 </div>
