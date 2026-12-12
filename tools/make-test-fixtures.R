@@ -1,6 +1,7 @@
 # Regenerates tests/fixtures/v0.1.2.rds: inputs together with the results that
 # the released glazelite 0.1.2 gives for them. tests/regression.R checks that
-# later versions still give the same results.
+# later versions still give the same results, apart from the one intended
+# change that it describes.
 #
 # Usage (from the package root), with glazelite 0.1.2 installed in <lib>:
 #   Rscript tools/make-test-fixtures.R <lib>

@@ -45,6 +45,13 @@
 
 ## Changed
 
+* Records whose fields hold arrays or objects are now read as a data frame,
+  as in jsonlite: `fromJSON()`, `read_json()` and `stream_in()` return a list
+  column for a field that holds arrays and a data frame column for a field
+  that holds objects. 0.1.2 returned a list of records for such input, and
+  `simplifyDataFrame = FALSE` still does. A data frame with list or data
+  frame columns that `toJSON()` wrote is read back as it was. Records in
+  which a field holds scalars of different types stay a list, as before.
 * Documents nested up to 1000 levels deep are read; the limit was 256.
   `prettify()` still supports 256 levels and reports an error beyond that.
 * `read_json()` reads the whole file into memory before parsing. A single

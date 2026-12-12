@@ -444,7 +444,15 @@ class direct_parser {
   direct_parser(bool simplify_vector, bool simplify_data_frame, bool simplify_matrix)
       : vector_(simplify_vector),
         frame_(simplify_vector && simplify_data_frame),
-        matrix_(simplify_vector && simplify_matrix) {}
+        matrix_(simplify_vector && simplify_matrix) {
+    // After the members that protect something, and released before them.
+    PROTECT_WITH_INDEX(memo_vals_ = R_NilValue, &memo_idx_);
+  }
+
+  direct_parser(const direct_parser&) = delete;
+  direct_parser& operator=(const direct_parser&) = delete;
+
+  ~direct_parser() { UNPROTECT(1); }
 
   SEXP parse_document(const char* data, size_t len) {
     it_ = data;
@@ -608,6 +616,54 @@ class direct_parser {
   charsxp_cache cache_;
   names_cache names_cache_;
   sexp_stack stack_;
+
+  // Arrays of records that had to be read more than once while an enclosing
+  // array of records was still being tried as a data frame, with their
+  // results. The enclosing array may be read again as well, and without this
+  // every level of such nesting doubled the work: 22 levels took seconds.
+  // The keys point into the input, which outlives the parser.
+  struct memo_entry {
+    const char* end;
+    R_xlen_t slot;
+  };
+  std::unordered_map<const char*, memo_entry> memo_;
+  SEXP memo_vals_ = R_NilValue;
+  PROTECT_INDEX memo_idx_ = 0;
+  R_xlen_t memo_n_ = 0;
+  // Number of arrays of records that are being tried as a data frame.
+  unsigned df_active_ = 0;
+  struct df_attempt {
+    unsigned& n;
+    explicit df_attempt(unsigned& count) : n(count) { ++n; }
+    df_attempt(const df_attempt&) = delete;
+    df_attempt& operator=(const df_attempt&) = delete;
+    ~df_attempt() { --n; }
+  };
+
+  GLZ_NO_INLINE void memo_store(const char* array_start, SEXP value) {
+    if (!memo_.try_emplace(array_start, memo_entry{it_, memo_n_}).second) return;
+    PROTECT(value);
+    if (memo_vals_ == R_NilValue) {
+      REPROTECT(memo_vals_ = Rf_allocVector(VECSXP, 16), memo_idx_);
+    } else if (memo_n_ == XLENGTH(memo_vals_)) {
+      REPROTECT(memo_vals_ = Rf_xlengthgets(memo_vals_, memo_n_ * 2), memo_idx_);
+    }
+    SET_VECTOR_ELT(memo_vals_, memo_n_, value);
+    ++memo_n_;
+    UNPROTECT(1);
+  }
+
+  // The rest of parse_array() for an array of records inside another one
+  // that could not be read in one pass: `value` is its data frame, or
+  // R_NilValue when it has to be read as a list.
+  GLZ_NO_INLINE SEXP parse_records_again(const char* array_start, unsigned depth, SEXP value) {
+    if (value == R_NilValue) {
+      it_ = array_start + 1;
+      value = parse_generic_list(depth);
+    }
+    memo_store(array_start, value);
+    return value;
+  }
 
   GLZ_ALWAYS_INLINE void tick() {
     if ((++ticks_ & 65535) == 0) glazelite::check_interrupt();
@@ -992,7 +1048,18 @@ class direct_parser {
       SEXP specialized = R_NilValue;
       const char first = *it_;
       if (first == '{') {
-        if (frame_) specialized = parse_data_frame(array_start, depth);
+        if (frame_) {
+          if (!memo_.empty()) [[unlikely]] {
+            if (const auto hit = memo_.find(array_start); hit != memo_.end()) {
+              it_ = hit->second.end;
+              return VECTOR_ELT(memo_vals_, hit->second.slot);
+            }
+          }
+          bool again = false;
+          specialized = parse_data_frame(array_start, depth, again);
+          if (df_active_ != 0 && (again || specialized == R_NilValue)) [[unlikely]]
+            return parse_records_again(array_start, depth, specialized);
+        }
       } else if (first == '[') {
         if (matrix_) specialized = parse_matrix(array_start, depth);
       } else {
@@ -1326,20 +1393,85 @@ class direct_parser {
   // -------------------------------------------------------------------------
   // Direct Columnar Data Frame Parser: [{"a":1,"b":"x"}, ...]
   // -------------------------------------------------------------------------
-  enum class col_kind : uint8_t { all_null, integer, real, lgl, str };
+  static bool is_empty_list(SEXP x) {
+    return TYPEOF(x) == VECSXP && XLENGTH(x) == 0 && !Rf_isObject(x) &&
+           Rf_getAttrib(x, R_NamesSymbol) == R_NilValue;
+  }
+
+  // What jsonlite does to the empty arrays in a list column: among data
+  // frames they become data frames without rows or columns, and among atomic
+  // vectors they become empty vectors of the type of the first one. A column
+  // that holds anything else, NULL included, keeps its empty lists.
+  static void fill_empty_lists(SEXP x) {
+    const R_xlen_t n = XLENGTH(x);
+    R_xlen_t n_empty = 0;
+    bool all_frames = true;
+    bool all_atomic = true;
+    SEXP first = R_NilValue;
+    for (R_xlen_t i = 0; i < n; ++i) {
+      SEXP el = VECTOR_ELT(x, i);
+      if (is_empty_list(el)) { ++n_empty; continue; }
+      if (first == R_NilValue) first = el;
+      if (all_frames && !Rf_inherits(el, "data.frame")) all_frames = false;
+      if (all_atomic) {
+        const SEXPTYPE t = TYPEOF(el);
+        if (!(t == LGLSXP || t == INTSXP || t == REALSXP || t == STRSXP) ||
+            Rf_getAttrib(el, R_DimSymbol) != R_NilValue) all_atomic = false;
+      }
+      if (!all_frames && !all_atomic) return;
+    }
+    if (n_empty == 0 || n_empty == n) return;
+    SEXP fill;
+    if (all_frames) {
+      fill = PROTECT(Rf_allocVector(VECSXP, 0));
+      SEXP names = PROTECT(Rf_allocVector(STRSXP, 0));
+      Rf_setAttrib(fill, R_NamesSymbol, names);
+      SEXP row_names = PROTECT(Rf_allocVector(INTSXP, 0));
+      Rf_setAttrib(fill, R_RowNamesSymbol, row_names);
+      SEXP cls = PROTECT(Rf_mkString("data.frame"));
+      Rf_setAttrib(fill, R_ClassSymbol, cls);
+      UNPROTECT(3);
+    } else {
+      fill = PROTECT(Rf_allocVector(TYPEOF(first), 0));
+    }
+    for (R_xlen_t i = 0; i < n; ++i) {
+      if (is_empty_list(VECTOR_ELT(x, i))) SET_VECTOR_ELT(x, i, fill);
+    }
+    UNPROTECT(1);
+  }
+
+  // `list` is a column with one R value per record, for fields that hold
+  // arrays, or objects next to other values. `frame` is a column of objects
+  // only, which becomes a data frame of its own inside the outer one. Both
+  // follow what jsonlite returns for such records.
+  enum class col_kind : uint8_t { all_null, integer, real, lgl, str, list, frame };
+
+  // The type of the scalars a column has held so far, apart from null.
+  enum class scalar_class : uint8_t { none, number, lgl, str };
+
+  struct df_builder;
 
   struct df_col {
     std::string key;
     bool key_is_raw = false;
     bool use_cache = true;
+    // Set once a column turns out to be a list column in a way that what was
+    // read cannot be converted to: it is one from then on, and from the start
+    // in the second pass over the records.
+    bool force_list = false;
     uint32_t cache_probes = 0;
     uint32_t cache_hits = 0;
     col_kind k = col_kind::all_null;
+    scalar_class scalars = scalar_class::none;
     std::vector<int> ints;
     std::vector<double> reals;
     size_t str_slot = static_cast<size_t>(-1);
     SEXP str_vec = R_NilValue;
     R_xlen_t str_cap = 0;
+    size_t list_slot = static_cast<size_t>(-1);
+    SEXP list_vec = R_NilValue;
+    R_xlen_t list_cap = 0;
+    df_builder* sub = nullptr;  // owned by the builder this column belongs to
     R_xlen_t last_row = -1;
   };
 
@@ -1352,15 +1484,53 @@ class direct_parser {
     size_t next_str_slot = 0;
     static constexpr size_t kInitialRows = 16;
 
-    df_builder() {
+    // Nested frames. Only the outermost builder owns a place on R's
+    // protection stack: a nested one keeps its vectors alive through a slot
+    // of its parent's holder list, so that the number of protected values
+    // does not grow with the number of columns.
+    df_builder* parent = nullptr;
+    df_builder* root;
+    size_t parent_slot = 0;
+    std::vector<std::unique_ptr<df_builder>> children;
+    bool needs_restart = false;  // on the outermost builder only
+
+    df_builder() : root(this) {
       str_holders_cap = 16;
       PROTECT_WITH_INDEX(str_holders = Rf_allocVector(VECSXP, str_holders_cap), &str_idx);
+    }
+
+    explicit df_builder(df_builder* up) : parent(up), root(up->root) {
+      parent_slot = up->new_slot();
+      str_holders_cap = 16;
+      str_holders = Rf_allocVector(VECSXP, str_holders_cap);
+      SET_VECTOR_ELT(up->str_holders, static_cast<R_xlen_t>(parent_slot), str_holders);
     }
 
     df_builder(const df_builder&) = delete;
     df_builder& operator=(const df_builder&) = delete;
 
-    ~df_builder() { UNPROTECT(1); }
+    ~df_builder() { if (!parent) UNPROTECT(1); }
+
+    // The old holder list stays protected until the new one has replaced it.
+    void set_holders(SEXP h) {
+      str_holders = h;
+      if (parent) SET_VECTOR_ELT(parent->str_holders, static_cast<R_xlen_t>(parent_slot), h);
+      else REPROTECT(h, str_idx);
+    }
+
+    size_t new_slot() {
+      const size_t slot = next_str_slot++;
+      if (static_cast<R_xlen_t>(slot) >= str_holders_cap) {
+        str_holders_cap *= 2;
+        set_holders(Rf_xlengthgets(str_holders, str_holders_cap));
+      }
+      return slot;
+    }
+
+    df_builder* add_child() {
+      children.push_back(std::make_unique<df_builder>(this));
+      return children.back().get();
+    }
 
     size_t add_column(std::string_view key, bool is_raw) {
       const size_t idx = cols.size();
@@ -1384,12 +1554,8 @@ class direct_parser {
     }
 
     void ensure_str_slot(df_col& c, R_xlen_t need) {
-      if (c.str_slot == static_cast<size_t>(-1)) {
-        c.str_slot = next_str_slot++;
-        if (static_cast<R_xlen_t>(c.str_slot) >= str_holders_cap) {
-          str_holders_cap *= 2;
-          REPROTECT(str_holders = Rf_xlengthgets(str_holders, str_holders_cap), str_idx);
-        }
+      if (c.str_vec == R_NilValue) {
+        if (c.str_slot == static_cast<size_t>(-1)) c.str_slot = new_slot();
         const R_xlen_t cap = std::max<R_xlen_t>(need, kInitialRows);
         c.str_vec = Rf_allocVector(STRSXP, cap);
         SET_VECTOR_ELT(str_holders, static_cast<R_xlen_t>(c.str_slot), c.str_vec);
@@ -1409,6 +1575,30 @@ class direct_parser {
       c.str_cap = capacity;
     }
 
+    void ensure_list(df_col& c, R_xlen_t need) {
+      if (c.list_vec == R_NilValue) {
+        if (c.list_slot == static_cast<size_t>(-1)) c.list_slot = new_slot();
+        const R_xlen_t cap = std::max<R_xlen_t>(need, kInitialRows);
+        c.list_vec = Rf_allocVector(VECSXP, cap);
+        SET_VECTOR_ELT(str_holders, static_cast<R_xlen_t>(c.list_slot), c.list_vec);
+        c.list_cap = cap;
+        return;
+      }
+      if (need > c.list_cap) {
+        R_xlen_t next = c.list_cap * 2;
+        while (next < need) next *= 2;
+        resize_list(c, next);
+      }
+    }
+
+    // New elements of a list are NULL, which is what a record without the
+    // field gets.
+    void resize_list(df_col& c, R_xlen_t capacity) {
+      c.list_vec = Rf_xlengthgets(c.list_vec, capacity);
+      SET_VECTOR_ELT(str_holders, static_cast<R_xlen_t>(c.list_slot), c.list_vec);
+      c.list_cap = capacity;
+    }
+
     // Only preallocate columns present in the first record. A short first
     // record (even {}) can be followed by thousands of new fields. Share a
     // 32 MiB budget across the initial columns and grow on demand thereafter.
@@ -1423,7 +1613,9 @@ class direct_parser {
         } else if (c.k == col_kind::real) {
           if (c.reals.capacity() < hint) c.reals.reserve(hint);
         } else if (c.k == col_kind::str) {
-          resize_strings(c, static_cast<R_xlen_t>(hint));
+          if (c.str_cap < static_cast<R_xlen_t>(hint)) resize_strings(c, static_cast<R_xlen_t>(hint));
+        } else if (c.k == col_kind::list) {
+          if (c.list_cap < static_cast<R_xlen_t>(hint)) resize_list(c, static_cast<R_xlen_t>(hint));
         }
       }
     }
@@ -1480,6 +1672,106 @@ class direct_parser {
       }
       SET_STRING_ELT(c.str_vec, row, s);
       c.last_row = row;
+    }
+
+    // `v` is the value a field was parsed to; nothing else refers to it yet.
+    GLZ_ALWAYS_INLINE void write_list(df_col& c, R_xlen_t row, SEXP v) {
+      if (row >= c.list_cap) [[unlikely]] {
+        PROTECT(v);
+        ensure_list(c, row + 1);
+        UNPROTECT(1);
+      }
+      SET_VECTOR_ELT(c.list_vec, row, v);
+      c.last_row = row;
+    }
+
+    // A column of doubles no longer knows which of its numbers were written
+    // as integers, and in a list each number keeps its own type: the records
+    // are read a second time, with this column as a list from the start.
+    void reals_to_list(df_col& c) {
+      std::vector<double>().swap(c.reals);
+      c.scalars = scalar_class::number;
+      c.force_list = true;
+      c.k = col_kind::list;
+      root->needs_restart = true;
+    }
+
+    // Turns a column of integers, booleans or strings into a list column,
+    // when a record holds an array or an object in that field: each value
+    // read so far becomes a vector of length one, and a null or missing field
+    // becomes NULL. JSON has no NA, so an NA in the column can only stand for
+    // one of those.
+    void scalars_to_list(df_col& c) {
+      const R_xlen_t n = c.last_row + 1;
+      ensure_list(c, std::max<R_xlen_t>(n, 1));
+      SEXP out = c.list_vec;
+      switch (c.k) {
+        case col_kind::integer:
+          c.scalars = scalar_class::number;
+          for (R_xlen_t i = 0; i < n; ++i) {
+            const int x = c.ints[static_cast<size_t>(i)];
+            if (x != NA_INTEGER) SET_VECTOR_ELT(out, i, Rf_ScalarInteger(x));
+          }
+          break;
+        case col_kind::lgl:
+          c.scalars = scalar_class::lgl;
+          for (R_xlen_t i = 0; i < n; ++i) {
+            const int x = c.ints[static_cast<size_t>(i)];
+            if (x != NA_LOGICAL) SET_VECTOR_ELT(out, i, Rf_ScalarLogical(x));
+          }
+          break;
+        case col_kind::str:
+          c.scalars = scalar_class::str;
+          for (R_xlen_t i = 0; i < n; ++i) {
+            SEXP x = STRING_ELT(c.str_vec, i);
+            if (x != NA_STRING) SET_VECTOR_ELT(out, i, Rf_ScalarString(x));
+          }
+          SET_VECTOR_ELT(str_holders, static_cast<R_xlen_t>(c.str_slot), R_NilValue);
+          c.str_vec = R_NilValue;
+          c.str_cap = 0;
+          break;
+        default:
+          break;
+      }
+      std::vector<int>().swap(c.ints);
+      c.k = col_kind::list;
+    }
+
+    // A column of objects that also holds a scalar or an array is a list
+    // column in jsonlite, and so is one whose objects cannot form a data
+    // frame. The objects read so far are already spread over the columns of
+    // the nested frame, so the records are read a second time.
+    void frame_to_list(df_col& c) {
+      df_builder* const sub = c.sub;
+      SET_VECTOR_ELT(str_holders, static_cast<R_xlen_t>(sub->parent_slot), R_NilValue);
+      c.sub = nullptr;
+      // Nothing refers to the nested builder any more: free its columns now,
+      // not when the outermost builder goes.
+      const auto owner = std::find_if(children.begin(), children.end(),
+                                      [sub](const std::unique_ptr<df_builder>& p) { return p.get() == sub; });
+      if (owner != children.end()) children.erase(owner);
+      c.force_list = true;
+      c.k = col_kind::list;
+      root->needs_restart = true;
+    }
+
+    // Empties every column for the second pass. A column that had to become
+    // a list starts as one; the others find their type again.
+    void restart() {
+      needs_restart = false;
+      for (df_col& c : cols) {
+        c.ints.clear();
+        c.reals.clear();
+        c.last_row = -1;
+        c.scalars = scalar_class::none;
+        for (R_xlen_t i = 0; i < c.list_cap; ++i) SET_VECTOR_ELT(c.list_vec, i, R_NilValue);
+        if (c.force_list) {
+          c.k = col_kind::list;
+        } else {
+          c.k = col_kind::all_null;
+          if (c.sub) c.sub->restart();
+        }
+      }
     }
 
     void promote_int_to_real(df_col& c, R_xlen_t row, double val) {
@@ -1546,8 +1838,25 @@ class direct_parser {
             }
             break;
           }
+          case col_kind::list: {
+            if (c.list_vec == R_NilValue) ensure_list(c, nrows);
+            if (c.list_cap != nrows) resize_list(c, nrows);
+            fill_empty_lists(c.list_vec);
+            vec = c.list_vec;
+            break;
+          }
+          case col_kind::frame: {
+            vec = c.sub->finalize(nrows, cache);
+            break;
+          }
         }
         SET_VECTOR_ELT(out, static_cast<R_xlen_t>(j), vec);
+        if (c.k == col_kind::list) {
+          // The column now belongs to the data frame alone.
+          SET_VECTOR_ELT(str_holders, static_cast<R_xlen_t>(c.list_slot), R_NilValue);
+          c.list_vec = R_NilValue;
+          c.list_cap = 0;
+        }
       }
       Rf_setAttrib(out, R_NamesSymbol, names);
       SEXP row_names = PROTECT(Rf_allocVector(INTSXP, 2));
@@ -1561,11 +1870,94 @@ class direct_parser {
     }
   };
 
-  // Parses one JSON object `{...}` directly into row `row` of `df`.
-  // Returns false to trigger bailout/rewind to generic list (on non-scalar
-  // fields, mixed column types, or syntax issues).
-  GLZ_ALWAYS_INLINE bool parse_df_row(df_builder& df, R_xlen_t row,
-                                      bool allow_fields = true) {
+  // The row parser out of line: for the rows of nested frames, which
+  // recurse, and for callers outside the main loop of parse_df_rows(). The
+  // row parser is large, and each further inlined copy of it left the
+  // compiler less room to inline elsewhere: with four copies, reading a plain
+  // array of numbers took a tenth longer.
+  GLZ_NO_INLINE bool parse_df_nested(df_builder& sub, R_xlen_t row, unsigned rec_depth) {
+    return parse_df_row(sub, row, rec_depth);
+  }
+
+  // A value for a list column or for a column of objects. Returns false when
+  // the records cannot form a data frame.
+  GLZ_NO_INLINE bool parse_df_other(df_builder& df, df_col& c, R_xlen_t row,
+                                    unsigned rec_depth) {
+    const char vc = *it_;
+    if (c.k == col_kind::frame) {
+      // A key that repeats within one record replaces the earlier value. A
+      // nested frame cannot take an object back, so such a column is read as
+      // a list as well.
+      if (c.last_row != row) {
+        if (vc == '{') {
+          const char* const start = it_;
+          if (parse_df_nested(*c.sub, row, rec_depth + 1)) {
+            c.last_row = row;
+            return true;
+          }
+          // These objects cannot form a data frame (or one of them is not
+          // valid JSON, which reading it as a value reports).
+          it_ = start;
+        } else if (vc == 'n') {
+          if (end_ - it_ < 4 || std::memcmp(it_, "null", 4) != 0) return false;
+          it_ += 4;
+          return true;
+        }
+      }
+      df.frame_to_list(c);
+    }
+    scalar_class cls = scalar_class::none;
+    switch (vc) {
+      case 'n':
+        if (end_ - it_ < 4 || std::memcmp(it_, "null", 4) != 0) return false;
+        it_ += 4;
+        // Only a repeated key has something to replace: the element is NULL
+        // until a value is written.
+        if (c.last_row == row) df.write_list(c, row, R_NilValue);
+        return true;
+      case '"': cls = scalar_class::str; break;
+      case 't': case 'f': cls = scalar_class::lgl; break;
+      case '[': case '{': break;
+      default:
+        if (vc == '-' || (vc >= '0' && vc <= '9')) { cls = scalar_class::number; break; }
+        return false;
+    }
+    if (cls != scalar_class::none) {
+      // Scalars of different types in one field keep the records a list, as
+      // they do in a column of scalars.
+      if (c.scalars == scalar_class::none) c.scalars = cls;
+      else if (c.scalars != cls) return false;
+    }
+    SEXP v = parse_value(rec_depth + 1);
+    df.write_list(c, row, v);
+    return true;
+  }
+
+  // An array or an object for a column that held only scalars or nulls.
+  GLZ_NO_INLINE bool parse_df_container(df_builder& df, df_col& c, R_xlen_t row,
+                                        unsigned rec_depth) {
+    if (c.k == col_kind::all_null) {
+      c.last_row = -1;
+      if (*it_ == '{') {
+        if (!c.sub) c.sub = df.add_child();
+        c.k = col_kind::frame;
+      } else {
+        c.k = col_kind::list;
+      }
+    } else if (c.k == col_kind::real) {
+      df.reals_to_list(c);
+    } else {
+      df.scalars_to_list(c);
+    }
+    return parse_df_other(df, c, row, rec_depth);
+  }
+
+  // Parses one JSON object `{...}` directly into row `row` of `df`. The
+  // object is `rec_depth` levels below the top of the document. Returns false
+  // to trigger bailout/rewind to generic list (on fields that mix scalar
+  // types, or syntax issues).
+  GLZ_ALWAYS_INLINE bool parse_df_row(df_builder& df, R_xlen_t row, unsigned rec_depth) {
+    const bool allow_fields = rec_depth + 1 <= 1000;
     if (it_ >= end_ || *it_ != '{') return false;
     ++it_;
     if (it_ >= end_) return false;
@@ -1634,7 +2026,9 @@ class direct_parser {
 
       df_col& c = df.cols[col_idx];
 
-      if (vc == 'n') {
+      if (c.k >= col_kind::list) {
+        if (!parse_df_other(df, c, row, rec_depth)) return false;
+      } else if (vc == 'n') {
         if (end_ - it_ < 4 || std::memcmp(it_, "null", 4) != 0) return false;
         it_ += 4;
         switch (c.k) {
@@ -1643,6 +2037,7 @@ class direct_parser {
           case col_kind::real:     df.write_real(c, row, NA_REAL); break;
           case col_kind::lgl:      df.write_lgl(c, row, NA_LOGICAL); break;
           case col_kind::str:      df.write_str(c, row, NA_STRING); break;
+          default: break;
         }
       } else if (vc == '"') {
         std::string_view sv;
@@ -1728,8 +2123,9 @@ class direct_parser {
         } else {
           return false;
         }
+      } else if (vc == '[' || vc == '{') {
+        if (!parse_df_container(df, c, row, rec_depth)) return false;
       } else {
-        // Nested array '[' or object '{', or syntax error -> bail out!
         return false;
       }
 
@@ -1743,15 +2139,37 @@ class direct_parser {
     }
   }
 
-  SEXP parse_data_frame(const char* array_start, unsigned depth) {
-    if (depth + 1 > 1000) return R_NilValue;
-    const bool allow_fields = (depth + 2 <= 1000);
+  // `again` is set when the records were read twice.
+  SEXP parse_data_frame(const char* array_start, unsigned depth, bool& again) {
+    const unsigned rec_depth = depth + 1;
+    if (rec_depth > 1000) return R_NilValue;
     df_builder df;
+    const df_attempt attempt(df_active_);
+    const char* const row0_start = it_;
+    // One pass, unless a column of objects or of doubles turns out to be a
+    // list column: then the records are read once more with it as a list.
+    for (int pass = 0;; ++pass) {
+      it_ = row0_start;
+      const R_xlen_t nrows = parse_df_rows(df, array_start, depth, rec_depth);
+      if (nrows == 0) return R_NilValue;
+      if (!df.needs_restart) return df.finalize(nrows, cache_);
+      if (pass == 1) return R_NilValue;
+      again = true;
+      df.restart();
+    }
+  }
+
+  // The records of one array, from the first '{' to past the closing ']'.
+  // Returns the number of records, or 0 when they cannot form a data frame.
+  // A function of its own on purpose: inlined into the loop over the passes,
+  // this loop read a plain data frame a tenth more slowly.
+  GLZ_NO_INLINE R_xlen_t parse_df_rows(df_builder& df, const char* array_start,
+                                           unsigned depth, unsigned rec_depth) {
     R_xlen_t nrows = 0;
 
     // Parse row 0 and use its byte length to pre-size columns for top-level DFs.
     const char* const row0_start = it_;
-    if (!parse_df_row(df, 0, allow_fields)) return R_NilValue;
+    if (!parse_df_nested(df, 0, rec_depth)) return 0;
     nrows = 1;
 
     if (depth == 0) {
@@ -1773,45 +2191,53 @@ class direct_parser {
         break;
       } else {
         skip_ws();
-        if (it_ >= end_) return R_NilValue;
+        if (it_ >= end_) return 0;
         if (*it_ == ']') { ++it_; break; }
-        if (*it_ != ',') return R_NilValue;
+        if (*it_ != ',') return 0;
         ++it_;
         skip_ws();
       }
       if (it_ < end_ && *it_ != '{') skip_ws();
-      if (nrows >= INT_MAX) return R_NilValue;
-      if (!parse_df_row(df, nrows, allow_fields)) return R_NilValue;
+      if (nrows >= INT_MAX) return 0;
+      if (!parse_df_row(df, nrows, rec_depth)) return 0;
       ++nrows;
       tick();
     }
 
-    return df.finalize(nrows, cache_);
+    return nrows;
   }
 
   template <class RecVec>
   SEXP parse_ndjson_frame(const RecVec& recs) {
     if (recs.size() > static_cast<size_t>(INT_MAX)) return R_NilValue;
     df_builder df;
+    const df_attempt attempt(df_active_);
     const R_xlen_t nrows = static_cast<R_xlen_t>(recs.size());
-    for (R_xlen_t r = 0; r < nrows; ++r) {
-      it_ = recs[static_cast<size_t>(r)].ptr;
-      end_ = it_ + recs[static_cast<size_t>(r)].len;
-      try {
-        if (!parse_df_row(df, r)) return R_NilValue;
-        if (r == 0) df.reserve_rows(recs.size());
-      } catch (const glazelite::interrupted&) {
-        throw;
-      } catch (const std::runtime_error& e) {
-        if (std::strstr(e.what(), "\\u0000") || std::strstr(e.what(), "too long"))
+    // A second pass for the same reason as in parse_data_frame().
+    for (int pass = 0;; ++pass) {
+      for (R_xlen_t r = 0; r < nrows; ++r) {
+        it_ = recs[static_cast<size_t>(r)].ptr;
+        end_ = it_ + recs[static_cast<size_t>(r)].len;
+        try {
+          // A record is at depth 1, as it is when the records are read as
+          // values: the nesting limit must not depend on the result's form.
+          if (!parse_df_nested(df, r, 1)) return R_NilValue;
+          if (r == 0) df.reserve_rows(recs.size());
+        } catch (const glazelite::interrupted&) {
           throw;
-        return R_NilValue;
+        } catch (const std::runtime_error& e) {
+          if (std::strstr(e.what(), "\\u0000") || std::strstr(e.what(), "too long"))
+            throw;
+          return R_NilValue;
+        }
+        skip_ws();
+        if (it_ != end_) return R_NilValue;
+        tick();
       }
-      skip_ws();
-      if (it_ != end_) return R_NilValue;
-      tick();
+      if (!df.needs_restart) return df.finalize(nrows, cache_);
+      if (pass == 1) return R_NilValue;
+      df.restart();
     }
-    return df.finalize(nrows, cache_);
   }
 
   template <class RecVec>

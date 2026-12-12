@@ -62,11 +62,66 @@ same('[{"my key": 1}]', data.frame("my key" = 1L, check.names = FALSE))
 empty <- fromJSON("[{}, {}]")
 stopifnot(is.data.frame(empty), identical(dim(empty), c(2L, 0L)))
 
-# Records with nested or mixed-type fields stay lists of records
-same('[{"a": [1, 2]}, {"a": [3]}]', list(list(a = 1:2), list(a = 3L)))
+# Records with fields of mixed scalar types stay lists of records
 same('[{"a": 1}, {"a": "x"}]', list(list(a = 1L), list(a = "x")))
 same('[{"a": 1}, 2]', list(list(a = 1L), 2L))
-same('[{"a": {"b": 1}}]', list(list(a = list(b = 1L))))
+same('[{"a": [1]}, {"a": 1}, {"a": "x"}]', list(list(a = 1L), list(a = 1L), list(a = "x")))
+
+# A data frame from its columns, which may be lists and data frames
+frame <- function(...) {
+  cols <- list(...)
+  structure(cols, row.names = c(NA, -NROW(cols[[1]])), class = "data.frame")
+}
+
+# Fields that hold arrays become list columns, with NULL for a null or
+# missing field
+same('[{"a": [1, 2]}, {"a": [3]}]', frame(a = list(1:2, 3L)))
+same('[{"id": 1, "tags": ["x", "y"]}, {"id": 2, "tags": []}, {"id": 3}, {"id": 4, "tags": null}]',
+     frame(id = 1:4, tags = list(c("x", "y"), list(), NULL, NULL)))
+same('[{"a": 1}, {"a": [2, 3]}, {"a": null}]', frame(a = list(1L, 2:3, NULL)))
+same('[{"a": "x"}, {"a": ["y", "z"]}]', frame(a = list("x", c("y", "z"))))
+same('[{"a": 1.5}, {"a": 2}, {"a": [3]}]', frame(a = list(1.5, 2L, 3L)))
+same('[{"a": true}, {"b": 1}, {"a": [false]}]', frame(a = list(TRUE, NULL, FALSE), b = c(NA, 1L, NA)))
+same('[{"a": [[1, 2], [3, 4]]}, {"a": [[5, 6]]}]',
+     frame(a = list(matrix(1:4, 2, byrow = TRUE), matrix(5:6, 1))))
+same('[{"a": [[1, 2], [3, 4]]}, {"a": [[5, 6]]}]', frame(a = list(list(1:2, 3:4), list(5:6))),
+     simplifyMatrix = FALSE)
+# Empty arrays take the type of the other values, unless one of them is NULL
+same('[{"tags": ["x"]}, {"tags": []}]', frame(tags = list("x", character(0))))
+same('[{"n": []}, {"n": [1.5]}, {"n": [2]}]', frame(n = list(numeric(0), 1.5, 2L)))
+same('[{"a": [{"x": 1}, {"x": 2}]}, {"a": []}]', frame(a = list(data.frame(x = 1:2), data.frame())))
+same('[{"a": []}, {"a": []}]', frame(a = list(list(), list())))
+
+# Fields that hold objects become data frame columns
+same('[{"a": {"b": 1}}]', frame(a = data.frame(b = 1L)))
+same('[{"id": 1, "p": {"x": 1.5, "y": "u"}}, {"id": 2, "p": null}, {"id": 3}, {"id": 4, "p": {"y": "w", "z": [1, 2]}}]',
+     frame(id = 1:4, p = frame(x = c(1.5, NA, NA, NA), y = c("u", NA, NA, "w"), z = list(NULL, NULL, NULL, 1:2))))
+same('[{"p": {"q": {"x": 1}}}, {"p": {"q": {"x": 2}}}]', frame(p = frame(q = data.frame(x = 1:2))))
+same('[{"p": null}, {"p": {}}, {"p": {"x": true}}]', frame(p = data.frame(x = c(NA, NA, TRUE))))
+same('[{"p": {}}, {"p": {}}]',
+     frame(p = structure(list(), names = character(0), row.names = c(NA, -2L), class = "data.frame")))
+
+# Objects next to other values, and objects that cannot form a data frame,
+# become a list column
+same('[{"p": {"x": 1}}, {"p": 3}]', frame(p = list(list(x = 1L), 3L)))
+same('[{"k": 1, "p": {"x": 1}}, {"p": [1, 2], "k": 2}]', frame(k = 1:2, p = list(list(x = 1L), 1:2)))
+same('[{"p": {"x": 1}}, {"p": {"x": "s"}}]', frame(p = list(list(x = 1L), list(x = "s"))))
+same('[{"p": {"q": {"x": 1}}}, {"p": {"q": 2}}]', frame(p = frame(q = list(list(x = 1L), 2L))))
+
+# A key that repeats within a record keeps its last value
+same('[{"a": 1, "a": 2}, {"a": 3}]', data.frame(a = 2:3))
+same('[{"a": [1], "a": 2}, {"a": [3]}]', frame(a = list(2L, 3L)))
+same('[{"p": {"x": 1}, "p": {"y": 2}}]', frame(p = list(list(y = 2L))))
+same('[{"p": {"x": 1}, "p": null}, {"p": {"x": 2}}]', frame(p = list(NULL, list(x = 2L))))
+
+# The switches still give lists of records
+same('[{"a": [1, 2], "p": {"x": 1}}]', list(list(a = 1:2, p = list(x = 1L))), simplifyDataFrame = FALSE)
+same('[{"a": [1, 2], "p": {"x": 1}}]', list(list(a = list(1L, 2L), p = list(x = 1L))), simplifyVector = FALSE)
+
+# What toJSON() writes for list and data frame columns reads back as it was
+nested <- frame(id = 1:3, tags = list(c("a", "b"), "c", character(0)),
+                p = frame(x = c(1.5, NA, 2.5), y = c("u", "v", NA)))
+stopifnot(identical(fromJSON(toJSON(nested)), nested))
 
 # Simplification switches
 records <- '[{"a": 1, "b": "x"}, {"a": 2, "b": "y"}]'
@@ -117,6 +172,14 @@ stream_in(path, handler = function(page) pages[[length(pages) + 1L]] <<- page,
           pagesize = 2L)
 stopifnot(identical(pages, list(data.frame(a = 1L, b = "x"), data.frame(a = 2L),
                                 data.frame(b = "z", a = 3.5))))
+writeLines(c('{"id": 1, "tags": ["a"], "p": {"x": 1}}', '{"id": 2, "tags": [], "p": {"x": 2.5}}',
+             '{"id": 3, "tags": ["b", "c"]}'), path)
+stopifnot(identical(stream_in(path),
+                    frame(id = 1:3, tags = list("a", character(0), c("b", "c")),
+                          p = data.frame(x = c(1, 2.5, NA)))),
+          identical(stream_in(file(path), verbose = FALSE), stream_in(path)),
+          identical(stream_in(path, simplifyDataFrame = FALSE)[[2]],
+                    list(id = 2L, tags = list(), p = list(x = 2.5))))
 writeLines(c("1", "2", "3"), path)
 stopifnot(identical(stream_in(path), 1:3))
 writeLines(character(), path)

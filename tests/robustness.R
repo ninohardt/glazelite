@@ -65,17 +65,110 @@ for (k in c(1L, 15L, 16L, 17L, 18L, 40L, 300L)) {
   check(identical(names(obj), keys) && identical(unlist(obj, use.names = FALSE), seq_len(k)), sprintf("object with %d keys", k))
   dup <- parse_text(paste0("{", paste(sprintf('"%s":%d', c(keys, keys[1]), seq_len(k + 1)), collapse = ","), "}"))
   check(identical(names(dup), keys) && identical(dup[[1]], k + 1L), sprintf("duplicate key in an object with %d keys", k))
-  recs <- parse_text(paste0("[", paste(rep(paste0("{", paste(sprintf('"%s":[%d]', keys, seq_len(k)), collapse = ","), "}"), 3), collapse = ","), "]"))
+  nested_text <- paste0("[", paste(rep(paste0("{", paste(sprintf('"%s":[%d]', keys, seq_len(k)), collapse = ","), "}"), 3), collapse = ","), "]")
+  recs <- parse_text(nested_text, simplifyDataFrame = FALSE)
   check(length(recs) == 3L && identical(names(recs[[3]]), keys), sprintf("records with %d keys and nested values", k))
+  recs <- parse_text(nested_text)
+  check(is.data.frame(recs) && identical(dim(recs), c(3L, k)) && identical(names(recs), keys) && identical(recs[[k]], list(k, k, k)),
+        sprintf("data frame with %d list columns", k))
+  sub <- parse_text(paste0("[", paste(rep(paste0("{", paste(sprintf('"%s":{"v":%d}', keys, seq_len(k)), collapse = ","), "}"), 3), collapse = ","), "]"))
+  check(is.data.frame(sub) && identical(names(sub), keys) && identical(sub[[k]], data.frame(v = rep(k, 3L))),
+        sprintf("data frame with %d data frame columns", k))
 }
 mixed <- paste0("[", paste(ifelse(seq_len(20000) %% 2 == 0, seq_len(20000), sprintf('"s%d"', seq_len(20000))), collapse = ","), "]")
 big <- parse_text(mixed)
 check(length(big) == 20000L && identical(big[[19999]], "s19999") && identical(big[[20000]], 20000L), "list of 20000 mixed values")
-nested <- parse_text(paste0("[", paste(sprintf('{"id":%d,"u":[%d,"%s"]}', 1:12000, 1:12000, strrep("z", 70)), collapse = ","), "]"))
+nested_text <- paste0("[", paste(sprintf('{"id":%d,"u":[%d,"%s"]}', 1:12000, 1:12000, strrep("z", 70)), collapse = ","), "]")
+nested <- parse_text(nested_text, simplifyDataFrame = FALSE)
 check(length(nested) == 12000L && identical(nested[[12000]], list(id = 12000L, u = list(12000L, strrep("z", 70)))), "12000 records with nested values")
+nested <- parse_text(nested_text)
+check(is.data.frame(nested) && identical(nested$id, 1:12000) && identical(nested$u[[12000]], list(12000L, strrep("z", 70))),
+      "12000 records with nested values as a data frame")
+
+## ---- records with arrays and objects in their fields ------------------------
+# Columns that change their kind late: after the first rows have fixed the
+# column sizes, and where the records have to be read a second time.
+n <- 5000L
+late <- function(first, last, at) ifelse(seq_len(n) < at, first, last)
+rows <- sprintf('{"id":%d,"a":%s,"b":%s,"c":%s,"p":%s,"q":%s}', seq_len(n),
+                late(seq_len(n), sprintf("[%d,%d]", seq_len(n), seq_len(n)), 4000L),
+                late(sprintf("%d.5", seq_len(n)), "[1]", 4500L),
+                late(sprintf('"s%d"', seq_len(n)), '["t"]', n),
+                late(sprintf('{"x":%d,"y":{"z":"%s"}}', seq_len(n), strrep("y", 66)), "7", 4800L),
+                sprintf('{"x":%d,"t":["u%d"]}', seq_len(n), seq_len(n)))
+big <- parse_text(paste0("[", paste(rows, collapse = ","), "]"))
+check(is.data.frame(big) && identical(dim(big), c(n, 6L)), "5000 records with nested fields are a data frame")
+check(identical(big$a[[3999]], 3999L) && identical(big$a[[4000]], c(4000L, 4000L)), "an integer column turns into a list column")
+check(identical(big$b[[1]], 1.5) && identical(big$b[[4500]], 1L), "a double column turns into a list column")
+check(identical(big$c[[4999]], "s4999") && identical(big$c[[n]], "t"), "a string column turns into a list column")
+check(identical(big$p[[1]], list(x = 1L, y = list(z = strrep("y", 66)))) && identical(big$p[[4800]], 7L), "a column of objects turns into a list column")
+check(is.data.frame(big$q) && identical(big$q$x, seq_len(n)) && identical(big$q$t[[n]], "u5000"), "a column of objects is a data frame with a list column")
+path <- tempfile(fileext = ".ndjson")
+writeLines(rows, path)
+check(identical(stream_in(path), big), "the same records as NDJSON")
+check(identical(stream_in(file(path), verbose = FALSE), big), "the same records from a connection")
+unlink(path)
+# One nested level per record field, up to the depth limit.
+deep <- function(k) paste0("[", strrep('{"a":', k), "1", strrep("}", k), "]")
+d <- parse_text(deep(200L))
+for (i in seq_len(199L)) d <- d$a
+check(identical(d, data.frame(a = 1L)), "200 nested data frames")
+check(is.data.frame(parse_text(deep(999L))), "objects nested 999 deep in a record")
+check(fails(parse_text(deep(1000L))), "objects nested too deep in a record are rejected")
+# A record with many object fields needs no protection per column.
+wide <- parse_text(paste0("[{", paste(sprintf('"k%d":{"v":[%d]}', 1:30000, 1:30000), collapse = ","), "}]"))
+check(is.data.frame(wide) && ncol(wide) == 30000L && identical(wide$k30000$v, list(30000L)) &&
+        identical(wide$k1, structure(list(v = list(1L)), row.names = c(NA, -1L), class = "data.frame")), "30000 data frame columns")
 long_keys <- sprintf("%s%d", strrep("k", 70), 1:50)
 lk <- parse_text(paste0("{", paste(sprintf('"%s":{"v":[%d,"x"]}', long_keys, 1:50), collapse = ","), "}"))
 check(identical(names(lk), long_keys), "keys longer than 64 characters")
+
+# Arrays of records inside arrays of records, where every level has to be
+# read twice: as a list after all (a), with a number column that becomes a
+# list column (b), or with a column of objects that does (c). Reading every
+# level twice at every level would double the time with each level, so 150
+# levels finish only if results are reused. What comes back for the inner
+# array must be what it gives when it is read on its own.
+nest <- function(k, level, innermost) { x <- innermost; for (i in seq_len(k)) x <- sprintf(level, x); x }
+shapes <- list(a = c('[{"b":%s,"a":1},{"a":"x"}]', "[]"),
+               b = c('[{"b":%s,"a":1.5},{"a":[]}]', "[]"),
+               c = c('[{"r":{"c":%s}},{"r":""}]', '""'))
+inner_of <- list(a = function(v) v[[1]]$b, b = function(v) v$b[[1]], c = function(v) v$r[[1]]$c)
+for (shape in names(shapes)) {
+  doc <- function(k) nest(k, shapes[[shape]][1], shapes[[shape]][2])
+  setTimeLimit(elapsed = 60, transient = TRUE)
+  got <- try(lapply(c(1:6, 150), function(k) parse_text(doc(k))), silent = TRUE)
+  setTimeLimit(elapsed = Inf)
+  check(!inherits(got, "try-error"), paste("records nested in records, shape", shape, "is read in time"))
+  if (inherits(got, "try-error")) next
+  check(identical(class(got[[1]]), if (shape == "a") "list" else "data.frame"), paste("records nested in records, shape", shape, "has its form"))
+  for (k in 2:6) check(identical(inner_of[[shape]](got[[k]]), got[[k - 1]]), paste("records nested in records, shape", shape, "inner result"))
+  check(identical(inner_of[[shape]](got[[7]]), parse_text(doc(149))), paste("records nested in records, shape", shape, "inner result at 150 levels"))
+  # The two records of the outermost array as two lines.
+  last <- sub("^.*,(\\{[^{}]*\\})\\]$", "\\1", doc(1))
+  whole <- doc(60)
+  lines <- c(substring(whole, 2, nchar(whole) - nchar(last) - 2), last)
+  path <- tempfile(fileext = ".ndjson")
+  writeLines(lines, path)
+  setTimeLimit(elapsed = 60, transient = TRUE)
+  nd <- try(list(stream_in(path, verbose = FALSE), stream_in(file(path), verbose = FALSE)), silent = TRUE)
+  setTimeLimit(elapsed = Inf)
+  check(!inherits(nd, "try-error") && identical(nd[[1]], parse_text(doc(60))) && identical(nd[[2]], nd[[1]]),
+        paste("records nested in records, shape", shape, "as NDJSON"))
+  unlink(path)
+}
+
+# The nesting limit is the same whether the lines become a data frame or a
+# list of records.
+for (k in 996:1002) {
+  path <- tempfile(fileext = ".ndjson")
+  writeLines(paste0('{"a":', strrep("[", k), strrep("]", k), "}"), path)
+  check(identical(fails(stream_in(path, verbose = FALSE)), fails(stream_in(path, verbose = FALSE, simplifyDataFrame = FALSE))),
+        "NDJSON nesting limit depends on the form of the result")
+  check(identical(fails(stream_in(path, verbose = FALSE)), fails(parse_text(paste0("[", readLines(path), "]")))),
+        "NDJSON nesting limit differs from that of an array of records")
+  unlink(path)
+}
 
 ## ---- properties that hold for every document -------------------------------
 rand_string <- function() {
@@ -430,6 +523,21 @@ if (nzchar(Sys.getenv("GLAZELITE_TEST_GCTORTURE"))) {
   check(torture(paste0('{"a": [', paste(sprintf('"%s%d"', strrep("R", 70), 1:40), collapse = ","), "]}")), "gctorture: array of long strings")
   check(torture(paste0("[", paste(sprintf('{"gu%d": [%d, "gs%d"], "gw%d": {"gz%d": null}}', 1:40, 1:40, 1:40, 1:40, 1:40), collapse = ","), "]")),
         "gctorture: records with unique keys")
+  # Columns of every kind, with strings too long for the string cache: a list
+  # column that starts as strings, one that starts as objects and is read a
+  # second time, a nested data frame, and empty arrays that get their type.
+  i <- 1:40
+  check(torture(paste0("[", paste(sprintf('{"s": %s, "p": %s, "q": {"v": "%s%d", "w": ["%s%d"]}, "e": %s}',
+                                          ifelse(i < 30, sprintf('"%s%d"', strrep("Q", 70), i), sprintf('["%s%d"]', strrep("Q", 71), i)),
+                                          ifelse(i < 35, sprintf('{"x": "%s%d"}', strrep("T", 70), i), sprintf('"%s%d"', strrep("T", 71), i)),
+                                          strrep("V", 70), i, strrep("W", 70), i,
+                                          ifelse(i %% 2 == 0, "[]", sprintf('["%s%d"]', strrep("X", 70), i))), collapse = ","), "]")),
+        "gctorture: records with list columns and nested data frames")
+  # Results that are kept because an enclosing array is read a second time.
+  for (shape in names(shapes)) {
+    level <- sub('"a"', sprintf('"%s"', strrep(toupper(shape), 70)), shapes[[shape]][1], fixed = TRUE)
+    check(torture(nest(7, level, shapes[[shape]][2])), paste("gctorture: records nested in records, shape", shape))
+  }
 }
 
 if (length(problems)) {

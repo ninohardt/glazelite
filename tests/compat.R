@@ -197,6 +197,34 @@ if (requireNamespace("jsonlite", quietly = TRUE)) {
                           jsonlite::fromJSON(txt, simplifyMatrix = matrix)))
     }
   }
+  # Records with arrays and objects in their fields give the data frame that
+  # jsonlite gives, also when read as NDJSON.
+  nested <- list(
+    c('{"a":[1,2]}', '{"a":[3]}'), c('{"a":[]}', '{"a":[1]}'), c('{"a":null}', '{"a":[1,2]}'),
+    c('{"a":[1,2]}', '{}'), c('{"a":1}', '{"a":[1,2]}'), c('{"a":1}', '{"a":null}', '{"a":[1,2]}'),
+    c('{"a":"x"}', '{"a":["y","z"]}'), c('{"a":["x"]}', '{"a":[1]}'), c('{"a":1.5}', '{"a":2}', '{"a":[3]}'),
+    c('{"a":[[1,2],[3,4]]}', '{"a":[[5,6]]}'), c('{"a":[{"x":1},{"x":2}]}', '{"a":[{"x":3}]}'),
+    c('{"a":[{"x":1}]}', '{"a":[]}'), c('{"p":{"x":1,"y":"u"}}', '{"p":{"x":2,"y":"v"}}'),
+    c('{"p":{"x":1}}', '{"p":{"y":2}}'), c('{"p":{"x":1}}', '{}'), c('{"p":{"x":1}}', '{"p":null}'),
+    c('{"p":null}', '{"p":{"x":1}}'), c('{"p":{}}', '{"p":{"x":1}}'), c('{"p":{}}', '{"p":{}}'),
+    c('{"p":{"x":1}}', '{"p":3}'), c('{"p":3}', '{"p":{"x":1}}'), c('{"p":{"x":1}}', '{"p":[1,2]}'),
+    c('{"p":{"x":[1,2]}}', '{"p":{"x":[3]}}'), c('{"p":{"q":{"x":1}}}', '{"p":{"q":{"x":2}}}'),
+    c('{"p":{"q":{"x":1}}}', '{"p":{"q":2}}'), c('{"id":1,"p":{"x":1.5}}', '{"id":2,"p":{"x":2}}'),
+    c('{"a":{"b":[]}}', '{"a":{"b":[1]}}'), c('{"a":1,"b":[1,2]}', '{"b":[3],"c":"z"}'),
+    c('{"id":1,"tags":["a","b"],"point":{"x":0.5,"y":1.5}}', '{"id":2,"tags":[],"point":{"x":2.5,"y":null}}'))
+  path <- tempfile()
+  for (lines in nested) {
+    txt <- paste0("[", paste(lines, collapse = ","), "]")
+    for (matrix in c(TRUE, FALSE)) {
+      stopifnot(identical(fromJSON(txt, simplifyMatrix = matrix),
+                          jsonlite::fromJSON(txt, simplifyMatrix = matrix)))
+    }
+    wrapped <- paste0('{"rows":', txt, "}")
+    stopifnot(identical(fromJSON(wrapped), jsonlite::fromJSON(wrapped)))
+    writeLines(lines, path)
+    stopifnot(identical(stream_in(path), jsonlite::stream_in(file(path), verbose = FALSE)))
+  }
+  unlink(path)
   stopifnot(identical(as.character(minify(text)), as.character(jsonlite::minify(text))))
 
   theirs <- tempfile(); ours <- tempfile()

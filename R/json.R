@@ -408,8 +408,15 @@ validate <- function(txt) {
 #' [toJSON()] writes for a matrix or an array.
 #'
 #' With `simplifyDataFrame = TRUE`, an array of objects becomes a data frame
-#' when every field holds scalars of one type. Fields missing from a record
-#' are `NA`. Arrays of objects with nested or mixed-type fields stay lists of
+#' with one row per object, as in jsonlite. A field that holds scalars of one
+#' type becomes a vector, with `NA` where a record has `null` or lacks the
+#' field. A field that holds arrays becomes a list column, and a field that
+#' holds objects becomes a data frame column. A field that holds objects next
+#' to other values, or objects that cannot form a data frame, also becomes a
+#' list column. List columns have `NULL` for `null` and for missing fields;
+#' if all their other values are atomic vectors, or all are data frames, an
+#' empty array is an empty vector or data frame of that kind. Arrays of
+#' objects in which a field holds scalars of different types stay lists of
 #' records.
 #' @param txt A length-one JSON string. If it names an existing file, that
 #'   file is read with [read_json()].
@@ -429,6 +436,8 @@ validate <- function(txt) {
 #' fromJSON('[1, 2.5, null]')
 #' fromJSON('[[1, 2, 3], [4, 5, 6]]')
 #' fromJSON('[{"id": 1, "name": "A"}, {"id": 2, "name": "B"}]')
+#' str(fromJSON('[{"id": 1, "tags": ["a", "b"], "at": {"x": 0.5, "y": 2}},
+#'               {"id": 2, "tags": [], "at": {"x": 1.5}}]'))
 #' fromJSON('[{"id": 1}, {"id": 2}]', simplifyDataFrame = FALSE)
 #' @export
 fromJSON <- function(txt, simplifyVector = TRUE,
@@ -489,9 +498,9 @@ read_json <- function(path, simplifyVector = FALSE,
 #' @param verbose Accepted for compatibility with jsonlite and ignored.
 #' @inheritParams fromJSON
 #' @return Without a `handler`, the collected records: a data frame when all
-#'   records are objects with scalar fields and `simplifyDataFrame = TRUE`,
-#'   otherwise a list or vector with one element per record. With a `handler`,
-#'   `NULL`, invisibly.
+#'   records are objects that can form one (see [fromJSON()]) and
+#'   `simplifyDataFrame = TRUE`, otherwise a list or vector with one element
+#'   per record. With a `handler`, `NULL`, invisibly.
 #' @seealso [stream_out()] to write newline-delimited JSON.
 #' @examplesIf glazelite_available()
 #' path <- tempfile(fileext = ".ndjson")

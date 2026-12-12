@@ -39,9 +39,9 @@ higher-dimensional arrays. Has no effect unless \code{simplifyVector} is also
 }
 \value{
 Without a \code{handler}, the collected records: a data frame when all
-records are objects with scalar fields and \code{simplifyDataFrame = TRUE},
-otherwise a list or vector with one element per record. With a \code{handler},
-\code{NULL}, invisibly.
+records are objects that can form one (see \code{\link[=fromJSON]{fromJSON()}}) and
+\code{simplifyDataFrame = TRUE}, otherwise a list or vector with one element
+per record. With a \code{handler}, \code{NULL}, invisibly.
 }
 \description{
 Each non-empty line is parsed as one JSON record. Supply a \code{handler} to
