@@ -63,7 +63,9 @@ point or exponent in finite double output.}
 
 \item{rownames}{Whether row names of data frames are written, as a \verb{_row}
 field. The default, \code{NULL}, writes character row names but not automatic
-ones.}
+ones. If a column is itself named \verb{_row}, the row names are written in
+its place, as in jsonlite, and a warning is given; rename the column or
+set \code{rownames = FALSE} to keep it.}
 }
 \value{
 A length-one character vector of class

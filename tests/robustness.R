@@ -207,6 +207,122 @@ local({
   check(grepl("no-such-file.ndjson", message_of(stream_in(missing)), fixed = TRUE), "error for a missing file does not name the file")
 })
 
+## ---- streaming and data frame regressions ----------------------------------
+local({
+  path <- tempfile(fileext = ".ndjson")
+  on.exit(unlink(path), add = TRUE)
+  writeLines("original", path)
+  out <- file(path)
+  for (bad in list(0, -1, 0.5, 1.5, Inf, NA, TRUE, "2", c(1, 2), 2^31)) {
+    check(fails(stream_out(data.frame(id = 1:2), out, pagesize = bad)),
+          "invalid output pagesize accepted")
+    check(fails(stream_in(path, handler = identity, pagesize = bad)),
+          "invalid input pagesize accepted")
+  }
+  check(!isOpen(out) && identical(readLines(path), "original"),
+        "invalid pagesize touched output")
+  close(out)
+  stream_out(data.frame(id = 1:2), file(path), pagesize = 1)
+  check(identical(stream_in(path), data.frame(id = 1:2)), "single-record pages")
+
+  # A valid prefix must never be delivered as a complete record.
+  for (compressed in c(FALSE, TRUE)) {
+    write_bytes <- function(bytes) {
+      con <- if (compressed) gzfile(path, "wb") else file(path, "wb")
+      on.exit(close(con))
+      writeBin(bytes, con)
+    }
+    write_bytes(as.raw(c(49, 0, 50, 10)))
+    delivered <- FALSE
+    receive <- function(page) { delivered <<- TRUE }
+    check(fails(stream_in(path)), "path accepted embedded NUL")
+    check(fails(stream_in(file(path))), "connection accepted embedded NUL")
+    check(fails(stream_in(path, handler = receive)) && !delivered,
+          "handler received a truncated record")
+    write_bytes(charToRaw("1\n2"))
+    check(identical(stream_in(file(path)), 1:2), "missing final newline rejected")
+    got <- integer()
+    stream_in(path, handler = function(page) got <<- c(got, page), pagesize = 1L)
+    check(identical(got, 1:2), "handler lost final record without newline")
+  }
+
+  # Row names and a column that is itself named "_row": as in jsonlite, the
+  # row names take the place of the column, in every layout; unlike jsonlite,
+  # with a warning. The expected strings are what jsonlite 2.0.0 writes.
+  warned <- function(expr) {
+    hit <- FALSE
+    value <- withCallingHandlers(expr, warning = function(w) {
+      if (grepl("'_row'", conditionMessage(w), fixed = TRUE)) hit <<- TRUE
+      invokeRestart("muffleWarning")
+    })
+    structure(as.character(value), warned = hit)
+  }
+  row_case <- function(x, expected, ..., warn = TRUE) {
+    got <- warned(toJSON(x, ...))
+    check(identical(as.character(got), expected) && identical(attr(got, "warned"), warn),
+          paste0("_row column: expected ", expected, if (warn) " with" else " without", " a warning, got ",
+                 as.character(got), if (attr(got, "warned")) " with" else " without", " one"))
+  }
+  x <- data.frame(id = 7L, row.names = "A")
+  names(x) <- "_row"
+  row_case(x, '[{"_row":"A"}]')
+  row_case(x, '{"_row":["A"]}', dataframe = "columns")
+  row_case(x, '[["A"]]', dataframe = "values")
+  row_case(x, '[{"_row":7}]', rownames = FALSE, warn = FALSE)
+  first <- data.frame(a = 1:2, b = c("u", "v"), row.names = c("A", "B"))
+  names(first)[1] <- "_row"
+  row_case(first, '[{"_row":"A","b":"u"},{"_row":"B","b":"v"}]')
+  row_case(first, '{"_row":["A","B"],"b":["u","v"]}', dataframe = "columns")
+  row_case(first, '[["A","u"],["B","v"]]', dataframe = "values")
+  row_case(first, '[{"_row":1,"b":"u"},{"_row":2,"b":"v"}]', rownames = FALSE, warn = FALSE)
+  last <- data.frame(a = 1:2, b = c("u", "v"), row.names = c("A", "B"))
+  names(last)[2] <- "_row"
+  row_case(last, '[{"a":1,"_row":"A"},{"a":2,"_row":"B"}]')
+  row_case(list(k = last), '{"k":[{"a":1,"_row":"A"},{"a":2,"_row":"B"}]}')
+  pretty_rows <- warned(toJSON(last, pretty = TRUE))
+  check(identical(as.character(minify(pretty_rows)), '[{"a":1,"_row":"A"},{"a":2,"_row":"B"}]') && attr(pretty_rows, "warned"),
+        "pretty output with a _row column")
+  # Automatic row names are not written by default, so the column stays.
+  automatic <- data.frame(a = 5:6, b = c("u", "v"))
+  names(automatic)[1] <- "_row"
+  row_case(automatic, '[{"_row":5,"b":"u"},{"_row":6,"b":"v"}]', warn = FALSE)
+  row_case(automatic, '[{"_row":1,"b":"u"},{"_row":2,"b":"v"}]', rownames = TRUE)
+  # A list column and a data frame column named "_row" are replaced as well.
+  nested <- data.frame(a = 5:6, row.names = c("A", "B"))
+  nested[["_row"]] <- I(list(1, 2))
+  row_case(nested, '[{"a":5,"_row":"A"},{"a":6,"_row":"B"}]')
+  nested[["_row"]] <- data.frame(z = 1:2)
+  row_case(nested, '[{"a":5,"_row":"A"},{"a":6,"_row":"B"}]')
+  out_path <- tempfile(fileext = ".ndjson")
+  streamed <- warned({ stream_out(last, out_path); readLines(out_path) })
+  check(identical(as.character(streamed), c('{"a":1,"_row":"A"}', '{"a":2,"_row":"B"}')) && attr(streamed, "warned"),
+        "stream_out() with a _row column")
+  written <- warned({ write_json(last, out_path); readLines(out_path, warn = FALSE) })
+  check(identical(as.character(written), '[{"a":1,"_row":"A"},{"a":2,"_row":"B"}]') && attr(written, "warned"),
+        "write_json() with a _row column")
+  # With warnings turned into errors, nothing is left open or half-written.
+  old <- options(warn = 2)
+  check(fails(toJSON(last)) && fails(write_json(last, out_path)), "warn = 2 does not turn the _row warning into an error")
+  options(old)
+  check(identical(json(data.frame(a = 1L)), '[{"a":1}]'), "writer unusable after a _row warning turned into an error")
+  unlink(out_path)
+  if (requireNamespace("jsonlite", quietly = TRUE)) {
+    for (d in list(x, first, last, automatic)) for (layout in c("rows", "columns", "values")) {
+      ours <- suppressWarnings(as.character(toJSON(d, dataframe = layout)))
+      check(identical(ours, as.character(jsonlite::toJSON(d, dataframe = layout))),
+            paste("_row column differs from jsonlite in layout", layout))
+    }
+  }
+
+  fields <- sprintf('"k%d":"v"', 1:2000)
+  doc <- paste0("[{},{", paste(fields, collapse = ","), "}]")
+  wide <- fromJSON(doc)
+  check(identical(dim(wide), c(2L, 2000L)) && all(is.na(wide[1, ])) &&
+        all(wide[2, ] == "v"), "late columns after an empty first record")
+  check(identical(fromJSON('[{"x":null},{"x":1},{"x":1.5}]')$x, c(NA, 1, 1.5)),
+        "late numeric column promotion")
+})
+
 ## ---- deep nesting ----------------------------------------------------------
 for (depth in c(50, 250, 300, 900)) {
   deep <- paste0(strrep("[", depth), strrep("]", depth))

@@ -525,6 +525,11 @@ class writer {
  public:
   writer(output& out, const options& opt) : out_(out), opt_(opt) {}
 
+  // Whether the row names of a data frame took the place of a column named
+  // "_row". The entry points turn this into an R warning once the writer and
+  // its buffers are gone, because a warning can become an R error.
+  bool row_column_replaced() const noexcept { return row_column_replaced_; }
+
   void value(SEXP x, unsigned depth = 0, bool force_array = false) {
     if (depth > 1000) throw std::runtime_error("JSON nesting is too deep");
     if (x == R_NilValue) {
@@ -738,6 +743,7 @@ class writer {
  private:
   output& out_;
   const options& opt_;
+  mutable bool row_column_replaced_ = false;  // set by prepare_frame()
   R_xlen_t array_steps_ = 0;
 
   bool pretty() const noexcept { return opt_.indent >= 0; }
@@ -1384,6 +1390,29 @@ class writer {
     if (opt_.rownames != 0 && row_names != R_NilValue && XLENGTH(row_names) == f.rows &&
         (TYPEOF(row_names) == STRSXP || (opt_.rownames == 1 && TYPEOF(row_names) == INTSXP)))
       f.row_names = row_names;
+    // A column that is itself called "_row" would give the key twice. As in
+    // jsonlite, the row names then take the place of that column; unlike
+    // jsonlite, the caller is told (see row_column_replaced()).
+    if (f.row_names != R_NilValue) {
+      for (R_xlen_t j = 0; j < ncol; ++j) {
+        if (std::strcmp(CHAR(STRING_ELT(f.names, j)), "_row") != 0) continue;
+        column& col = f.cols[static_cast<size_t>(j)];
+        col.x = f.row_names;
+        col.is_list = false;
+        col.is_matrix = false;
+        col.nrow = col.ncol = 0;
+        col.nested.reset();
+        col.level_json.clear();
+        col.max_level_len = 0;
+        col.v = classify(col.x, guard);
+        f.row_names = R_NilValue;
+        f.all_plain = true;
+        for (const column& c : f.cols)
+          if (c.nested || c.is_list || c.is_matrix) f.all_plain = false;
+        row_column_replaced_ = true;
+        break;
+      }
+    }
     // Compute per-row worst-case size for the single-ensure fast path (short
     // strings up to 128 bytes are written directly without extra ensure calls).
     if (f.all_plain) {
@@ -1800,29 +1829,48 @@ SEXP as_r_string(const output& out) {
   return Rf_ScalarString(Rf_mkCharLenCE(out.data(), static_cast<int>(out.size()), CE_UTF8));
 }
 
+// Warns, after all C++ objects of the call are gone, that a column named
+// "_row" was replaced by the row names.
+SEXP warn_row_column(SEXP result, bool replaced) {
+  if (replaced) {
+    PROTECT(result);
+    Rf_warning("%s",
+               "the row names were written in place of the data frame column "
+               "named '_row'; rename that column or set rownames = FALSE to keep it");
+    UNPROTECT(1);
+  }
+  return result;
+}
+
 }  // namespace
 
 extern "C" SEXP glazelite_to_json(SEXP x, SEXP opts) {
-  return glazelite::guarded([&]() -> SEXP {
+  bool replaced = false;
+  SEXP result = glazelite::guarded([&]() -> SEXP {
     const options opt(opts);
     output out(nullptr, false, estimate_size(x));
     writer w(out, opt);
     w.value(x);
     out.finish();
+    replaced = w.row_column_replaced();
     return as_r_string(out);
   });
+  return warn_row_column(result, replaced);
 }
 
 extern "C" SEXP glazelite_write_json(SEXP x, SEXP path, SEXP opts) {
-  return glazelite::guarded([&]() -> SEXP {
+  bool replaced = false;
+  SEXP result = glazelite::guarded([&]() -> SEXP {
     const options opt(opts);
     output out(path_option(path));
     writer w(out, opt);
     w.value(x);
     if (opt.indent >= 0) out.put('\n');
     out.finish();
+    replaced = w.row_column_replaced();
     return R_NilValue;
   });
+  return warn_row_column(result, replaced);
 }
 
 // Writes the records of one batch as newline-delimited JSON. With a path
@@ -1830,7 +1878,8 @@ extern "C" SEXP glazelite_write_json(SEXP x, SEXP path, SEXP opts) {
 // `range` holds the first and the last record to write (one-based), or is
 // NULL for the whole batch.
 extern "C" SEXP glazelite_stream_batch(SEXP x, SEXP path, SEXP opts, SEXP range) {
-  return glazelite::guarded([&]() -> SEXP {
+  bool replaced = false;
+  SEXP result = glazelite::guarded([&]() -> SEXP {
     const options opt(opts);
     R_xlen_t from = 0, to = -1;
     if (range != R_NilValue) {
@@ -1845,14 +1894,17 @@ extern "C" SEXP glazelite_stream_batch(SEXP x, SEXP path, SEXP opts, SEXP range)
       writer w(out, opt);
       w.stream_batch(x, from, to);
       out.finish();
+      replaced = w.row_column_replaced();
       return as_r_string(out);
     }
     output out(path_option(path), true);
     writer w(out, opt);
     w.stream_batch(x, from, to);
     out.finish();
+    replaced = w.row_column_replaced();
     return R_NilValue;
   });
+  return warn_row_column(result, replaced);
 }
 
 #endif  // GLAZELITE_NO_BACKEND

@@ -21,6 +21,7 @@ jobs:
       matrix:
         config:
           - {os: macos-latest,   r: 'release'}
+          - {os: macos-15-intel, r: 'release'}
           - {os: windows-latest, r: 'release'}
           - {os: ubuntu-latest,  r: 'devel', http-user-agent: 'release'}
           - {os: ubuntu-latest,  r: 'release'}
@@ -35,6 +36,15 @@ jobs:
 
     steps:
       - uses: actions/checkout@v4
+
+      # Exercise an Intel build with the toolchain used by R-universe.
+      # The deployment target alone cannot reproduce CRAN's older SDK.
+      - name: Select Intel toolchain
+        if: matrix.config.os == 'macos-15-intel'
+        run: |
+          test -d /Applications/Xcode_16.2.app/Contents/Developer
+          echo "DEVELOPER_DIR=/Applications/Xcode_16.2.app/Contents/Developer" >> "$GITHUB_ENV"
+          echo "MACOSX_DEPLOYMENT_TARGET=11.0" >> "$GITHUB_ENV"
 
       - uses: r-lib/actions/setup-pandoc@v2
 
@@ -53,3 +63,20 @@ jobs:
         with:
           upload-snapshots: true
           build_args: 'c("--no-manual","--compact-vignettes=gs+qpdf")'
+
+  fallback:
+    runs-on: ubuntu-latest
+    env:
+      GLAZELITE_REQUIRE_FALLBACK: 'true'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: r-lib/actions/setup-r@v2
+        with:
+          r-version: release
+      - name: Build without the reader and writer
+        run: |
+          mkdir -p "$RUNNER_TEMP/fallback-lib"
+          echo 'CXX23FLAGS += -DGLAZELITE_FORCE_NO_BACKEND' > "$RUNNER_TEMP/Makevars"
+          R_MAKEVARS_USER="$RUNNER_TEMP/Makevars" R CMD INSTALL -l "$RUNNER_TEMP/fallback-lib" .
+      - name: Verify fallback behavior
+        run: R_LIBS="$RUNNER_TEMP/fallback-lib" Rscript --vanilla tests/availability.R

@@ -15,6 +15,9 @@ cat("glazelite_available():", available, "\n")
 if (!available && nzchar(Sys.getenv("GLAZELITE_REQUIRE_BACKEND"))) {
   stop("this build has no JSON reader and writer, but GLAZELITE_REQUIRE_BACKEND is set")
 }
+if (available && nzchar(Sys.getenv("GLAZELITE_REQUIRE_FALLBACK"))) {
+  stop("the forced fallback test unexpectedly built the JSON backend")
+}
 
 if (available) {
   stopifnot(identical(as.character(toJSON(1:3)), "[1,2,3]"))
@@ -23,16 +26,26 @@ if (available) {
   path <- tempfile(fileext = ".json")
   writeLines("[1,2,3]", path)
   out <- tempfile(fileext = ".json")
+  writeLines("original", out)
+  called <- FALSE
+  iterator <- function() {
+    called <<- TRUE
+    NULL
+  }
+  input <- file(path, "rt")
+  output <- file(out)
   calls <- list(
     toJSON = function() toJSON(1:3),
     write_json = function() write_json(1:3, out),
     stream_out_path = function() stream_out(data.frame(a = 1:2), out),
-    stream_out_connection = function() stream_out(data.frame(a = 1:2), file(out)),
+    stream_out_connection = function() stream_out(data.frame(a = 1:2), output),
+    stream_out_iterator = function() stream_out(iterator, out),
     fromJSON = function() fromJSON("[1,2,3]"),
     fromJSON_path = function() fromJSON(path),
     read_json = function() read_json(path),
     stream_in_path = function() stream_in(path),
-    stream_in_connection = function() stream_in(file(path)),
+    stream_in_connection = function() stream_in(input),
+    stream_in_page = function() stream_in(input, handler = identity),
     stream_in_handler = function() stream_in(path, handler = function(page) NULL),
     prettify = function() prettify("[1,2,3]"),
     minify = function() minify("[1, 2, 3]"),
@@ -47,6 +60,10 @@ if (available) {
       stop(name, " did not report that glazelite is unavailable: ", message_text)
     }
   }
+  stopifnot(!called, !isOpen(output), identical(readLines(out), "original"),
+            identical(readLines(input), "[1,2,3]"))
+  close(input)
+  close(output)
   # Functions that need no JSON code keep working.
   stopifnot(inherits(unbox(1L), "scalar"))
   unlink(c(path, out))

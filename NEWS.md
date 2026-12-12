@@ -22,6 +22,18 @@
 
 ## Fixed
 
+* Streaming functions check backend availability before opening connections,
+  reading input or calling iterators. Both reject fractional page sizes.
+* NDJSON connections, compressed inputs and handlers reject embedded NULs.
+  A final record without a line ending is still accepted.
+* When a data frame has a column named `_row` and its row names are
+  written, the row names now take the place of that column, as in jsonlite,
+  and a warning is given. 0.1.2 wrote the key `_row` twice. Rename the column
+  or set `rownames = FALSE` to keep it.
+* Data frame parsing limits speculative allocation to the initial columns
+  and shares a 32 MiB reservation budget across them. A short first record
+  no longer causes excessive preallocation for fields discovered later.
+
 * Control characters below U+0020 in strings, names and factor levels are
   written as `\u00XX` escapes. 0.1.2 wrote some of them unescaped, dropped
   others, or failed with an "embedded nul" error.

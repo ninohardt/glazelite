@@ -38,8 +38,10 @@ atomic vectors, matrices and data frames. JSON \code{null} becomes \code{NULL}, 
 
 With \code{simplifyVector = TRUE}, an array whose elements are all strings, all
 booleans or all numbers (apart from \code{null}) becomes a character, logical,
-integer or double vector. Numbers are integers when every one of them is a
-whole number that fits R's integer type, and doubles otherwise. Arrays that
+integer or double vector. Numbers without a decimal point or a negative
+exponent become integers when they fit R's integer range. For example,
+\code{1e2} becomes \code{100L}, while \code{1.0} and \code{100e-2} are doubles. A single
+double makes the entire numeric vector a double vector. Arrays that
 mix these types, contain objects, or contain only \code{null} stay lists.
 
 With \code{simplifyMatrix = TRUE}, arrays of equally long arrays of scalars of

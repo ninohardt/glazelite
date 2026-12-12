@@ -11,3 +11,4 @@ src/*.d
 .claude/
 docs/
 ledger.md
+*.zip

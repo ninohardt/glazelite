@@ -1322,7 +1322,7 @@ class direct_parser {
     PROTECT_INDEX str_idx{};
     R_xlen_t str_holders_cap = 0;
     size_t next_str_slot = 0;
-    size_t row_reserve_hint = 16;
+    static constexpr size_t kInitialRows = 16;
 
     df_builder() {
       str_holders_cap = 16;
@@ -1362,7 +1362,7 @@ class direct_parser {
           str_holders_cap *= 2;
           REPROTECT(str_holders = Rf_xlengthgets(str_holders, str_holders_cap), str_idx);
         }
-        const R_xlen_t cap = std::max<R_xlen_t>(need, static_cast<R_xlen_t>(row_reserve_hint));
+        const R_xlen_t cap = std::max<R_xlen_t>(need, kInitialRows);
         c.str_vec = Rf_allocVector(STRSXP, cap);
         SET_VECTOR_ELT(str_holders, static_cast<R_xlen_t>(c.str_slot), c.str_vec);
         c.str_cap = cap;
@@ -1371,21 +1371,31 @@ class direct_parser {
       if (need > c.str_cap) {
         R_xlen_t next = c.str_cap * 2;
         while (next < need) next *= 2;
-        c.str_vec = Rf_xlengthgets(c.str_vec, next);
-        SET_VECTOR_ELT(str_holders, static_cast<R_xlen_t>(c.str_slot), c.str_vec);
-        c.str_cap = next;
+        resize_strings(c, next);
       }
     }
 
+    void resize_strings(df_col& c, R_xlen_t capacity) {
+      c.str_vec = Rf_xlengthgets(c.str_vec, capacity);
+      SET_VECTOR_ELT(str_holders, static_cast<R_xlen_t>(c.str_slot), c.str_vec);
+      c.str_cap = capacity;
+    }
+
+    // Only preallocate columns present in the first record. A short first
+    // record (even {}) can be followed by thousands of new fields. Share a
+    // 32 MiB budget across the initial columns and grow on demand thereafter.
     void reserve_rows(size_t hint) {
-      row_reserve_hint = hint;
+      if (cols.empty()) return;
+      constexpr size_t budget = 32u * 1024u * 1024u;
+      hint = std::min(hint, budget / sizeof(double) / cols.size());
+      if (hint <= kInitialRows) return;
       for (df_col& c : cols) {
         if (c.k == col_kind::integer || c.k == col_kind::lgl) {
           if (c.ints.capacity() < hint) c.ints.reserve(hint);
         } else if (c.k == col_kind::real) {
           if (c.reals.capacity() < hint) c.reals.reserve(hint);
         } else if (c.k == col_kind::str) {
-          ensure_str_slot(c, static_cast<R_xlen_t>(hint));
+          resize_strings(c, static_cast<R_xlen_t>(hint));
         }
       }
     }
@@ -1446,7 +1456,7 @@ class direct_parser {
 
     void promote_int_to_real(df_col& c, R_xlen_t row, double val) {
       c.k = col_kind::real;
-      c.reals.reserve(std::max<size_t>(c.ints.size() * 2, row_reserve_hint));
+      c.reals.reserve(std::max(c.ints.size() * 2, c.ints.capacity()));
       for (int x : c.ints) {
         c.reals.push_back(x == NA_INTEGER ? NA_REAL : static_cast<double>(x));
       }
@@ -1656,12 +1666,12 @@ class direct_parser {
           if (st == num_status::integer) {
             c.k = col_kind::integer;
             c.last_row = -1;
-            c.ints.reserve(df.row_reserve_hint);
+            c.ints.reserve(df_builder::kInitialRows);
             df.write_int(c, row, iv);
           } else if (st == num_status::real) {
             c.k = col_kind::real;
             c.last_row = -1;
-            c.reals.reserve(df.row_reserve_hint);
+            c.reals.reserve(df_builder::kInitialRows);
             df.write_real(c, row, dv);
           } else {
             return false;
@@ -1685,7 +1695,7 @@ class direct_parser {
         } else if (c.k == col_kind::all_null) {
           c.k = col_kind::lgl;
           c.last_row = -1;
-          c.ints.reserve(df.row_reserve_hint);
+          c.ints.reserve(df_builder::kInitialRows);
           df.write_lgl(c, row, bv);
         } else {
           return false;
@@ -1755,13 +1765,13 @@ class direct_parser {
   SEXP parse_ndjson_frame(const RecVec& recs) {
     if (recs.size() > static_cast<size_t>(INT_MAX)) return R_NilValue;
     df_builder df;
-    df.row_reserve_hint = recs.size();
     const R_xlen_t nrows = static_cast<R_xlen_t>(recs.size());
     for (R_xlen_t r = 0; r < nrows; ++r) {
       it_ = recs[static_cast<size_t>(r)].ptr;
       end_ = it_ + recs[static_cast<size_t>(r)].len;
       try {
         if (!parse_df_row(df, r)) return R_NilValue;
+        if (r == 0) df.reserve_rows(recs.size());
       } catch (const glazelite::interrupted&) {
         throw;
       } catch (const std::runtime_error& e) {

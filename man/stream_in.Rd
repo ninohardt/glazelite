@@ -23,7 +23,8 @@ on exit.}
 \item{handler}{Optional function called for each page. When absent, pages
 are collected and returned.}
 
-\item{pagesize}{Number of lines read per page when a \code{handler} is given.}
+\item{pagesize}{Positive whole number of lines read per page when a
+\code{handler} is given, up to \code{.Machine$integer.max}.}
 
 \item{verbose}{Accepted for compatibility with jsonlite and ignored.}
 

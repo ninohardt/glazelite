@@ -16,3 +16,4 @@
 ^pkgdown$
 ^LICENSE\.md$
 ^ledger\.md$
+^.*\.zip$

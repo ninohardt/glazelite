@@ -11,7 +11,8 @@ stream_out(x, con, pagesize = 500L, verbose = FALSE, ...)
 
 \item{con}{A file path or a connection, for example \code{gzfile("x.json.gz")}.}
 
-\item{pagesize}{Number of records written to a connection at a time.}
+\item{pagesize}{Positive whole number of records written to a connection
+at a time, up to \code{.Machine$integer.max}.}
 
 \item{verbose}{Accepted for compatibility with jsonlite and ignored.}
 

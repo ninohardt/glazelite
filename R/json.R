@@ -37,7 +37,9 @@
 #'   `POSIXt = "ISO8601"` the strings then end in `Z`.
 #' @param rownames Whether row names of data frames are written, as a `_row`
 #'   field. The default, `NULL`, writes character row names but not automatic
-#'   ones.
+#'   ones. If a column is itself named `_row`, the row names are written in
+#'   its place, as in jsonlite, and a warning is given; rename the column or
+#'   set `rownames = FALSE` to keep it.
 #' @return A length-one character vector of class
 #'   `c("glazelite_json", "json")`. It prints as plain JSON text; use
 #'   [as.character()] to drop the class.
@@ -123,7 +125,8 @@ write_json <- function(x, path, ...) {
 #' a connection that is not yet open is opened and closed again.
 #' @param x A data frame, list of records, or batch-producing function.
 #' @param con A file path or a connection, for example `gzfile("x.json.gz")`.
-#' @param pagesize Number of records written to a connection at a time.
+#' @param pagesize Positive whole number of records written to a connection
+#'   at a time, up to `.Machine$integer.max`.
 #' @param verbose Accepted for compatibility with jsonlite and ignored.
 #' @param ... Options passed on to [toJSON()], such as `digits`, `factor` or
 #'   `na`. `auto_unbox` defaults to `TRUE` here, and every record is written
@@ -153,15 +156,13 @@ write_json <- function(x, path, ...) {
 #' unlink(c(path, zipped))
 #' @export
 stream_out <- function(x, con, pagesize = 500L, verbose = FALSE, ...) {
+  .require_backend()
+  pagesize <- .check_pagesize(pagesize)
   args <- list(...)
   if (!"auto_unbox" %in% names(args)) args$auto_unbox <- TRUE
   opts <- do.call(.writer_options, args)
   opts$dataframe <- "rows"
   opts$indent <- -1L
-  if (!is.numeric(pagesize) || length(pagesize) != 1L || !is.finite(pagesize) ||
-      pagesize < 1) {
-    stop("pagesize must be a positive number", call. = FALSE)
-  }
   next_batch <- if (is.function(x)) x else {
     used <- FALSE
     function() {
@@ -282,6 +283,25 @@ unbox <- function(x) {
   }
 }
 
+# Check before opening a connection or asking an iterator for a batch.
+# Empty streams may never reach the native entry points.
+.require_backend <- function() {
+  if (!glazelite_available()) {
+    stop("glazelite cannot be used on this system because it was built ",
+         "without a JSON reader or writer. See ?glazelite_available.",
+         call. = FALSE)
+  }
+}
+
+.check_pagesize <- function(x) {
+  if (!is.numeric(x) || length(x) != 1L || !is.finite(x) ||
+      x < 1 || x > .Machine$integer.max || x != floor(x)) {
+    stop("pagesize must be a positive whole number up to .Machine$integer.max",
+         call. = FALSE)
+  }
+  as.integer(x)
+}
+
 .check_flag <- function(x, name) {
   if (!is.logical(x) || length(x) != 1L || is.na(x)) {
     stop(name, " must be TRUE or FALSE", call. = FALSE)
@@ -376,8 +396,10 @@ validate <- function(txt) {
 #' @section Simplification:
 #' With `simplifyVector = TRUE`, an array whose elements are all strings, all
 #' booleans or all numbers (apart from `null`) becomes a character, logical,
-#' integer or double vector. Numbers are integers when every one of them is a
-#' whole number that fits R's integer type, and doubles otherwise. Arrays that
+#' integer or double vector. Numbers without a decimal point or a negative
+#' exponent become integers when they fit R's integer range. For example,
+#' `1e2` becomes `100L`, while `1.0` and `100e-2` are doubles. A single
+#' double makes the entire numeric vector a double vector. Arrays that
 #' mix these types, contain objects, or contain only `null` stay lists.
 #'
 #' With `simplifyMatrix = TRUE`, arrays of equally long arrays of scalars of
@@ -462,7 +484,8 @@ read_json <- function(path, simplifyVector = FALSE,
 #'   on exit.
 #' @param handler Optional function called for each page. When absent, pages
 #'   are collected and returned.
-#' @param pagesize Number of lines read per page when a `handler` is given.
+#' @param pagesize Positive whole number of lines read per page when a
+#'   `handler` is given, up to `.Machine$integer.max`.
 #' @param verbose Accepted for compatibility with jsonlite and ignored.
 #' @inheritParams fromJSON
 #' @return Without a `handler`, the collected records: a data frame when all
@@ -487,7 +510,8 @@ stream_in <- function(con, handler = NULL, pagesize = 500L, verbose = FALSE,
                       simplifyVector = TRUE,
                       simplifyDataFrame = simplifyVector,
                       simplifyMatrix = simplifyVector) {
-  stopifnot(length(pagesize) == 1L, is.finite(pagesize), pagesize > 0)
+  .require_backend()
+  pagesize <- .check_pagesize(pagesize)
   if (is.character(con)) {
     path <- .check_path(con)
     if (is.null(handler)) {
@@ -511,16 +535,28 @@ stream_in <- function(con, handler = NULL, pagesize = 500L, verbose = FALSE,
   }
   if (is.null(handler)) {
     # Simplification needs all records at once, so parse them together.
-    records <- .Call(glazelite_from_ndjson, readLines(con, warn = FALSE),
+    records <- .Call(glazelite_from_ndjson, .read_ndjson_lines(con),
                      simplifyVector, simplifyDataFrame, simplifyMatrix)
     return(if (is.null(records)) data.frame() else records)
   }
   repeat {
-    lines <- readLines(con, n = pagesize, warn = FALSE)
+    lines <- .read_ndjson_lines(con, pagesize)
     if (!length(lines)) break
     page <- .Call(glazelite_from_ndjson, lines, simplifyVector,
                   simplifyDataFrame, simplifyMatrix)
     if (!is.null(page)) handler(page)
   }
   invisible(NULL)
+}
+
+# readLines() truncates lines at embedded NULs. Allow only its harmless
+# missing-final-newline warning, using the same translated message as R.
+.read_ndjson_lines <- function(con, n = -1L) {
+  withCallingHandlers(readLines(con, n = n, warn = TRUE), warning = function(w) {
+    incomplete <- gettext("incomplete final line found on '%s'", domain = "R")
+    if (identical(conditionMessage(w), sprintf(incomplete, summary(con)$description))) {
+      invokeRestart("muffleWarning")
+    }
+    stop("cannot read NDJSON input (", conditionMessage(w), ")", call. = FALSE)
+  })
 }

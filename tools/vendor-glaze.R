@@ -52,6 +52,9 @@ while (length(queue)) {
 reachable <- sort(reachable)
 
 dest <- file.path("inst", "include")
+if (identical(normalizePath(src), normalizePath(dest, mustWork = FALSE))) {
+  stop("Use a separate source directory to regenerate the bundled headers.")
+}
 unlink(file.path(dest, "glaze"), recursive = TRUE)
 
 # CRAN policy: packages must not disable compiler diagnostics, and R CMD check
