@@ -1,5 +1,10 @@
 # glazelite <img src="man/figures/logo.png" align="right" height="139" alt="glazelite logo" />
 
+<!-- badges: start -->
+[![CRAN status](https://www.r-pkg.org/badges/version/glazelite)](https://CRAN.R-project.org/package=glazelite)
+[![R-CMD-check](https://github.com/ninohardt/glazelite/actions/workflows/R-CMD-check.yaml/badge.svg)](https://github.com/ninohardt/glazelite/actions/workflows/R-CMD-check.yaml)
+<!-- badges: end -->
+
 Fast JSON reading and writing for R, built on the
 [Glaze](https://github.com/stephenberry/glaze) C++ library.
 
@@ -22,7 +27,7 @@ Stephen Berry.
 ## Installation
 
 ```r
-# once the package is on CRAN
+# released version from CRAN
 install.packages("glazelite")
 
 # development version from GitHub

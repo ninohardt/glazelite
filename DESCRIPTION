@@ -1,7 +1,7 @@
 Package: glazelite
 Type: Package
-Title: Fast 'JSON' Reading and Writing with the 'Glaze' C++ Library
-Version: 0.1.2
+Title: Fast JSON Reading and Writing with the 'Glaze' C++ Library
+Version: 0.1.2.9000
 Authors@R: c(
     person("Nino", "Hardt", role = c("aut", "cre", "cph"),
            email = "me@ninohardt.com",
@@ -19,11 +19,11 @@ Authors@R: c(
     person("Daniel", "Kirchner", role = c("ctb", "cph"),
            comment = "Author of the 'xxh64' implementation bundled with 'Glaze'")
     )
-Description: Reads and writes 'JSON' with the header-only C++ library 'Glaze'
+Description: Reads and writes JSON with the header-only C++ library 'Glaze'
     <https://github.com/stephenberry/glaze>. Provides a subset of the
     'jsonlite' interface: toJSON() and fromJSON() convert between R objects
-    and 'JSON' text, write_json() and read_json() work on files, and
-    stream_out() and stream_in() handle newline-delimited 'JSON'. Arrays and
+    and JSON text, write_json() and read_json() work on files, and
+    stream_out() and stream_in() handle newline-delimited JSON. Arrays and
     data frames are written to files incrementally, so that a document can be
     larger than a single R string.
 License: MIT + file LICENSE

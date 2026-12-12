@@ -1,6 +1,11 @@
+# glazelite (development version)
+
+* The package title and description no longer put JSON in single quotes, as
+  requested by CRAN.
+
 # glazelite 0.1.2
 
-First release prepared for CRAN.
+First release on CRAN.
 
 ## Closer to jsonlite
 
