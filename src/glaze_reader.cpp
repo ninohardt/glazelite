@@ -32,10 +32,6 @@ inline bool is_json_space(char c) noexcept {
   return glz::whitespace_table[static_cast<uint8_t>(c)];
 }
 
-inline bool is_r_int(int64_t v) noexcept {
-  return v >= INT_MIN + 1LL && v <= INT_MAX;
-}
-
 // Fast non-cryptographic 64-bit hash for short string interning (<= 64 bytes).
 GLZ_ALWAYS_INLINE uint64_t fast_hash(const char* s, size_t n) noexcept {
   uint64_t h = 0x9e3779b97f4a7c15ULL ^ (n * 0xbf58476d1ce4e5b9ULL);
