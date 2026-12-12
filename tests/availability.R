@@ -6,6 +6,15 @@ library(glazelite)
 
 available <- glazelite_available()
 stopifnot(is.logical(available), length(available) == 1L, !is.na(available))
+cat("glazelite_available():", available, "\n")
+
+# The other test scripts do nothing on a build without the reader and the
+# writer, so such a build passes every check. Where it must not be chosen,
+# as in this package's own continuous integration, GLAZELITE_REQUIRE_BACKEND
+# turns it into a failure.
+if (!available && nzchar(Sys.getenv("GLAZELITE_REQUIRE_BACKEND"))) {
+  stop("this build has no JSON reader and writer, but GLAZELITE_REQUIRE_BACKEND is set")
+}
 
 if (available) {
   stopifnot(identical(as.character(toJSON(1:3)), "[1,2,3]"))

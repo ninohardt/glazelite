@@ -27,6 +27,11 @@ on:
         description: 'Unique ID. You can leave this empty.'
         type: string
 
+# Added for glazelite: tests/availability.R fails if the package was built
+# without its reader and writer; without this, such a build passes every check.
+env:
+  GLAZELITE_REQUIRE_BACKEND: true
+
 jobs:
 
   setup:
