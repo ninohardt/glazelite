@@ -27,7 +27,7 @@
 ## Citation
 
 Source:
-[`DESCRIPTION`](https://github.com/ninohardt/glazelite/blob/main/DESCRIPTION)
+[`DESCRIPTION`](https://github.com/ninohardt/glazelite/blob/v0.1.2/DESCRIPTION)
 
 Hardt N (2026). *glazelite: Fast 'JSON' Reading and Writing with the
 'Glaze' C++ Library*. R package version 0.1.2,
