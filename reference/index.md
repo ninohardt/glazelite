@@ -41,3 +41,5 @@ One record per line, in batches.
 - [`glazelite`](https://ninohardt.github.io/glazelite/reference/glazelite-package.md)
   [`glazelite-package`](https://ninohardt.github.io/glazelite/reference/glazelite-package.md)
   : glazelite: Fast JSON Reading and Writing with the Glaze C++ Library
+- [`glazelite_available()`](https://ninohardt.github.io/glazelite/reference/glazelite_available.md)
+  : Is glazelite usable on this system?

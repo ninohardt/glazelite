@@ -39,6 +39,13 @@ license. Glaze in turn includes code from the 'fast_float', 'zmij' and
 'xxh64' projects. See the file `COPYRIGHTS` in the installed package for
 details.
 
+## Systems where glazelite cannot run
+
+Glaze needs a C++ standard library with the C++20 concepts. Where the
+package is built with an older one, it installs but cannot read or write
+JSON; see
+[`glazelite_available()`](https://ninohardt.github.io/glazelite/reference/glazelite_available.md).
+
 ## See also
 
 Useful links:

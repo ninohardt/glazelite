@@ -43,6 +43,13 @@ remotes::install_github("ninohardt/glazelite")
 Building from source needs R 4.3.0 or later and a C++23 compiler;
 upstream Glaze currently tests with GCC 13+ and Clang 19+.
 
+Where the C++ standard library is too old for Glaze, the package
+installs but cannot read or write JSON, and
+[`glazelite_available()`](https://ninohardt.github.io/glazelite/reference/glazelite_available.md)
+returns `FALSE`. This applies to the binary packages that CRAN builds
+for Intel Macs; installing from source with a current Xcode gives a
+working package there.
+
 ## Usage
 
 ### Convert R objects to JSON and back

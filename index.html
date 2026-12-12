@@ -93,6 +93,7 @@
 <span><span class="co"># install.packages("remotes")</span></span>
 <span><span class="fu">remotes</span><span class="fu">::</span><span class="fu">install_github</span><span class="op">(</span><span class="st">"ninohardt/glazelite"</span><span class="op">)</span></span></code></pre></div>
 <p>Building from source needs R 4.3.0 or later and a C++23 compiler; upstream Glaze currently tests with GCC 13+ and Clang 19+.</p>
+<p>Where the C++ standard library is too old for Glaze, the package installs but cannot read or write JSON, and <code><a href="reference/glazelite_available.html">glazelite_available()</a></code> returns <code>FALSE</code>. This applies to the binary packages that CRAN builds for Intel Macs; installing from source with a current Xcode gives a working package there.</p>
 </div>
 <div class="section level2">
 <h2 id="usage">Usage<a class="anchor" aria-label="anchor" href="#usage"></a>

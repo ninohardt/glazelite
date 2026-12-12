@@ -18,6 +18,19 @@
 - Writing is 1.5 to 4 times faster. Numbers, strings, factors and data
   frame rows are written through specialised paths into one buffer.
 
+### Systems with an old C++ standard library
+
+- The package now installs where the C++ standard library lacks the
+  C++20 concepts that Glaze needs, instead of failing to compile. This
+  is the case for CRAN’s binary packages for Intel Macs, which are built
+  with the macOS 11 SDK. Such a build has no JSON reader or writer: the
+  functions stop with an error that says so, and a message is shown when
+  the package is attached.
+- New
+  [`glazelite_available()`](https://ninohardt.github.io/glazelite/reference/glazelite_available.md)
+  reports whether the package can read and write JSON on the current
+  system.
+
 ### Fixed
 
 - Control characters below U+0020 in strings, names and factor levels
