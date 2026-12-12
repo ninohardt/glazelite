@@ -21,7 +21,6 @@ jobs:
       matrix:
         config:
           - {os: macos-latest,   r: 'release'}
-          - {os: macos-15-intel, r: 'release'}
           - {os: windows-latest, r: 'release'}
           - {os: ubuntu-latest,  r: 'devel', http-user-agent: 'release'}
           - {os: ubuntu-latest,  r: 'release'}
@@ -36,15 +35,6 @@ jobs:
 
     steps:
       - uses: actions/checkout@v4
-
-      # Exercise an Intel build with the toolchain used by R-universe.
-      # The deployment target alone cannot reproduce CRAN's older SDK.
-      - name: Select Intel toolchain
-        if: matrix.config.os == 'macos-15-intel'
-        run: |
-          test -d /Applications/Xcode_16.2.app/Contents/Developer
-          echo "DEVELOPER_DIR=/Applications/Xcode_16.2.app/Contents/Developer" >> "$GITHUB_ENV"
-          echo "MACOSX_DEPLOYMENT_TARGET=11.0" >> "$GITHUB_ENV"
 
       - uses: r-lib/actions/setup-pandoc@v2
 

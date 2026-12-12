@@ -6,10 +6,11 @@ the entry into the existing array. Follow the
 [R-universe setup guide](https://docs.r-universe.dev/publish/set-up.html)
 to connect the registry. This file alone does not publish a binary.
 
-The Intel CI job targets macOS 11 with Xcode 16.2. A successful source
-build there does not establish that an older Mac can load the delivered
-binary. Verify the package on an Intel Mac with the oldest supported macOS
-and matching R version before advertising it.
+The package's own CI has no Intel Mac job: on GitHub's Intel runners the
+R setup fails before the package is built. A binary from R-universe is
+therefore untested until someone installs it. Verify the package on an
+Intel Mac with the oldest supported macOS and matching R version before
+advertising it.
 
 From the matching source checkout, run the following in a fresh R session.
 It installs only the binary from this registry into a temporary library.
