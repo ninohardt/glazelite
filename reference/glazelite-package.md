@@ -41,9 +41,9 @@ details.
 
 ## Systems where glazelite cannot run
 
-Glaze needs a C++ standard library with the C++20 concepts. Where the
-package is built with an older one, it installs but cannot read or write
-JSON; see
+Glaze needs a C++23 compiler and a C++ standard library with the C++20
+concepts. Where the package is built without them, it installs but
+cannot read or write JSON; see
 [`glazelite_available()`](https://ninohardt.github.io/glazelite/reference/glazelite_available.md).
 
 ## See also

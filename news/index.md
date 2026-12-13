@@ -18,7 +18,7 @@
 - Writing is 1.5 to 4 times faster. Numbers, strings, factors and data
   frame rows are written through specialised paths into one buffer.
 
-### Systems with an old C++ standard library
+### Systems with an old C++ compiler or standard library
 
 - The package now installs where the C++ standard library lacks the
   C++20 concepts that Glaze needs, instead of failing to compile. This
@@ -26,6 +26,9 @@
   with the macOS 11 SDK. Such a build has no JSON reader or writer: the
   functions stop with an error that says so, and a message is shown when
   the package is attached.
+- The same holds where the compiler rejects the option with which R
+  selects C++23, as on CRAN’s machine for R-oldrel on Apple silicon. A
+  `configure` script detects this and builds the package as C++17.
 - New
   [`glazelite_available()`](https://ninohardt.github.io/glazelite/reference/glazelite_available.md)
   reports whether the package can read and write JSON on the current

@@ -93,7 +93,7 @@
 <span><span class="co"># install.packages("remotes")</span></span>
 <span><span class="fu">remotes</span><span class="fu">::</span><span class="fu">install_github</span><span class="op">(</span><span class="st">"ninohardt/glazelite"</span><span class="op">)</span></span></code></pre></div>
 <p>Building from source needs R 4.3.0 or later and a C++23 compiler; upstream Glaze currently tests with GCC 13+ and Clang 19+.</p>
-<p>Where the C++ standard library is too old for Glaze, the package installs but cannot read or write JSON, and <code><a href="reference/glazelite_available.html">glazelite_available()</a></code> returns <code>FALSE</code>. This can affect CRAN binaries for Intel Macs. With a recent Xcode and SDK, try a source installation and check the result in a fresh R session with <code><a href="reference/glazelite_available.html">glazelite::glazelite_available()</a></code>. On an unavailable build, streaming calls stop before opening a connection or consuming an iterator.</p>
+<p>Where the C++ compiler or standard library is too old for Glaze, the package installs but cannot read or write JSON, and <code><a href="reference/glazelite_available.html">glazelite_available()</a></code> returns <code>FALSE</code>. This can affect CRAN binaries for Intel Macs and for the previous R release on Apple silicon. With a recent Xcode and SDK, try a source installation and check the result in a fresh R session with <code><a href="reference/glazelite_available.html">glazelite::glazelite_available()</a></code>. On an unavailable build, streaming calls stop before opening a connection or consuming an iterator.</p>
 </div>
 <div class="section level2">
 <h2 id="usage">Usage<a class="anchor" aria-label="anchor" href="#usage"></a>

@@ -45,8 +45,9 @@
 <li>Writing is 1.5 to 4 times faster. Numbers, strings, factors and data frame rows are written through specialised paths into one buffer.</li>
 </ul></div>
 <div class="section level3">
-<h3 id="systems-with-an-old-c-standard-library-0-2-0">Systems with an old C++ standard library<a class="anchor" aria-label="anchor" href="#systems-with-an-old-c-standard-library-0-2-0"></a></h3>
+<h3 id="systems-with-an-old-c-compiler-or-standard-library-0-2-0">Systems with an old C++ compiler or standard library<a class="anchor" aria-label="anchor" href="#systems-with-an-old-c-compiler-or-standard-library-0-2-0"></a></h3>
 <ul><li>The package now installs where the C++ standard library lacks the C++20 concepts that Glaze needs, instead of failing to compile. This is the case for CRAN’s binary packages for Intel Macs, which are built with the macOS 11 SDK. Such a build has no JSON reader or writer: the functions stop with an error that says so, and a message is shown when the package is attached.</li>
+<li>The same holds where the compiler rejects the option with which R selects C++23, as on CRAN’s machine for R-oldrel on Apple silicon. A <code>configure</code> script detects this and builds the package as C++17.</li>
 <li>New <code><a href="../reference/glazelite_available.html">glazelite_available()</a></code> reports whether the package can read and write JSON on the current system.</li>
 </ul></div>
 <div class="section level3">

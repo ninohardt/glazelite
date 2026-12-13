@@ -1,12 +1,14 @@
 # Is glazelite usable on this system?
 
-glazelite is built on the 'Glaze' C++ library, which needs a C++
-standard library that provides the C++20 concepts. Some build systems do
-not have one: the binary packages that CRAN builds for Intel Macs use
-the macOS 11 SDK, whose standard library is too old. On such a system
-the package still installs, so that packages and scripts that merely
-mention it keep working, but it contains no JSON reader or writer. Every
-function that needs them, such as
+glazelite is built on the 'Glaze' C++ library, which needs a C++23
+compiler and a C++ standard library that provides the C++20 concepts.
+Some build systems do not have them: the binary packages that CRAN
+builds for Intel Macs use the macOS 11 SDK, whose standard library is
+too old, and a compiler can be too old to accept the option with which R
+selects C++23. On such a system the package still installs, so that
+packages and scripts that merely mention it keep working, but it
+contains no JSON reader or writer. Every function that needs them, such
+as
 [`toJSON()`](https://ninohardt.github.io/glazelite/reference/toJSON.md)
 and
 [`fromJSON()`](https://ninohardt.github.io/glazelite/reference/fromJSON.md),
