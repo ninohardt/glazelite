@@ -49,6 +49,8 @@ service that offers them. What I could do instead:
 ## Test environments
 
 * Windows 10 x64, R 4.5.2 and R 4.6.2, Rtools45 (GCC 14.2.0), local
+* win-builder, Windows Server 2022 x64, R-devel (2026-12-12 r91071),
+  GCC 14.3.0
 * GitHub Actions, Ubuntu 26.04, GCC 15.2.0: R-devel (2026-12-12 r91071),
   R 4.6.2 and R 4.5.3
 * GitHub Actions, macOS 26 (arm64), Apple clang 21.0.0, R 4.6.2
