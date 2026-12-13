@@ -30,6 +30,8 @@ C++23 library by Stephen Berry.
 
 ## Installation
 
+glazelite is on CRAN: <https://CRAN.R-project.org/package=glazelite>.
+
 ``` r
 
 # released version from CRAN
@@ -321,6 +323,15 @@ bounded memory with NDJSON, use
 [`stream_in()`](https://ninohardt.github.io/glazelite/reference/stream_in.md)
 with a handler and a positive whole number for `pagesize`. Embedded NUL
 bytes are errors. The final line may end without a newline.
+
+## Other formats
+
+glazelite reads and writes JSON only. Preliminary work has started on
+supporting other formats that Glaze can read and write, beginning with
+TOML and YAML. Nothing is implemented yet. The aim is that standard R
+objects can be written and read back unchanged, as far as each format
+allows, with the same rules as for JSON. The discussion is in [issue
+1](https://github.com/ninohardt/glazelite/issues/1).
 
 ## Credits
 

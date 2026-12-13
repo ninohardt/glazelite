@@ -85,6 +85,7 @@
 <div class="section level2">
 <h2 id="installation">Installation<a class="anchor" aria-label="anchor" href="#installation"></a>
 </h2>
+<p>glazelite is on CRAN: <a href="https://CRAN.R-project.org/package=glazelite" class="external-link uri">https://CRAN.R-project.org/package=glazelite</a>.</p>
 <div class="sourceCode" id="cb1"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="co"># released version from CRAN</span></span>
 <span><span class="fu"><a href="https://rdrr.io/r/utils/install.packages.html" class="external-link">install.packages</a></span><span class="op">(</span><span class="st">"glazelite"</span><span class="op">)</span></span>
@@ -361,6 +362,11 @@
 <p><code><a href="reference/toJSON.html">toJSON()</a></code> returns one R string and therefore cannot exceed R’s string limit. <code><a href="reference/write_json.html">write_json()</a></code> and <code><a href="reference/stream_out.html">stream_out()</a></code> do not have that limit: values are split and flushed to the file through an output buffer of about 64 KiB, including pretty-printed output. The R object being written must still fit in memory; with <code><a href="reference/stream_out.html">stream_out()</a></code> a generated batch need not be kept once it is written.</p>
 <p>On a Linux development machine, a batch generator wrote an NDJSON file of 2,181,230,740 bytes in 7.86 seconds with a peak process memory of about 64 MiB.</p>
 <p><code><a href="reference/read_json.html">read_json()</a></code> holds the file in native memory while it builds the R result. For bounded memory with NDJSON, use <code><a href="reference/stream_in.html">stream_in()</a></code> with a handler and a positive whole number for <code>pagesize</code>. Embedded NUL bytes are errors. The final line may end without a newline.</p>
+</div>
+<div class="section level2">
+<h2 id="other-formats">Other formats<a class="anchor" aria-label="anchor" href="#other-formats"></a>
+</h2>
+<p>glazelite reads and writes JSON only. Preliminary work has started on supporting other formats that Glaze can read and write, beginning with TOML and YAML. Nothing is implemented yet. The aim is that standard R objects can be written and read back unchanged, as far as each format allows, with the same rules as for JSON. The discussion is in <a href="https://github.com/ninohardt/glazelite/issues/1" class="external-link">issue 1</a>.</p>
 </div>
 <div class="section level2">
 <h2 id="credits">Credits<a class="anchor" aria-label="anchor" href="#credits"></a>
