@@ -4,6 +4,10 @@ This is an update of glazelite 0.1.2, which was published on 2026-12-12.
 It follows so soon because it addresses the installation errors that the
 CRAN check page shows for 0.1.2 on three macOS flavors.
 
+As requested when 0.1.2 was accepted, the single quotes around JSON are
+removed from the title and description; only the software and package
+names 'Glaze' and 'jsonlite' are quoted.
+
 ## CRAN check results for 0.1.2
 
 0.1.2 fails to install on r-release-macos-x86_64, r-oldrel-macos-x86_64 and
