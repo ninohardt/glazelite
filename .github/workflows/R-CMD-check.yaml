@@ -34,7 +34,7 @@ jobs:
       GLAZELITE_REQUIRE_BACKEND: true
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
 
       - uses: r-lib/actions/setup-pandoc@v2
 
@@ -59,7 +59,7 @@ jobs:
     env:
       GLAZELITE_REQUIRE_FALLBACK: 'true'
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
       - uses: r-lib/actions/setup-r@v2
         with:
           r-version: release
@@ -79,7 +79,7 @@ jobs:
     env:
       GLAZELITE_REQUIRE_FALLBACK: 'true'
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
       - uses: r-lib/actions/setup-r@v2
         with:
           r-version: release
@@ -93,5 +93,6 @@ jobs:
           test "$status" -eq 0
           grep -q "rejects the flag" "$RUNNER_TEMP/install.log"
           grep -q "using C++17" "$RUNNER_TEMP/install.log"
+          if grep -n "^Warning" "$RUNNER_TEMP/install.log"; then exit 1; fi
       - name: Verify fallback behavior
         run: R_LIBS="$RUNNER_TEMP/flag-lib" Rscript --vanilla tests/availability.R
