@@ -70,3 +70,28 @@ jobs:
           R_MAKEVARS_USER="$RUNNER_TEMP/Makevars" R CMD INSTALL -l "$RUNNER_TEMP/fallback-lib" .
       - name: Verify fallback behavior
         run: R_LIBS="$RUNNER_TEMP/fallback-lib" Rscript --vanilla tests/availability.R
+
+  # The compiler rejects the flag with which R selects C++23, as on CRAN's
+  # r-oldrel-macos-arm64. The configure script must notice this and build
+  # the package as C++17 without its reader and writer.
+  rejected-flag:
+    runs-on: ubuntu-latest
+    env:
+      GLAZELITE_REQUIRE_FALLBACK: 'true'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: r-lib/actions/setup-r@v2
+        with:
+          r-version: release
+      - name: Build with a C++23 flag that the compiler rejects
+        run: |
+          mkdir -p "$RUNNER_TEMP/flag-lib"
+          echo 'CXX23STD = -std=gnu++23-rejected' > "$RUNNER_TEMP/Makevars"
+          status=0
+          R_MAKEVARS_USER="$RUNNER_TEMP/Makevars" R CMD INSTALL -l "$RUNNER_TEMP/flag-lib" . > "$RUNNER_TEMP/install.log" 2>&1 || status=$?
+          cat "$RUNNER_TEMP/install.log"
+          test "$status" -eq 0
+          grep -q "rejects the flag" "$RUNNER_TEMP/install.log"
+          grep -q "using C++17" "$RUNNER_TEMP/install.log"
+      - name: Verify fallback behavior
+        run: R_LIBS="$RUNNER_TEMP/flag-lib" Rscript --vanilla tests/availability.R

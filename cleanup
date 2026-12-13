@@ -1,0 +1,3 @@
+#!/bin/sh
+rm -f src/Makevars conftest.cpp conftest.o conftest.log
+exit 0

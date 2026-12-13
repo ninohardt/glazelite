@@ -1,0 +1,2 @@
+CXX_STD = @CXX_STD@
+PKG_CPPFLAGS = -I../inst/include@DEFS@

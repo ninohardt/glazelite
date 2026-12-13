@@ -1,0 +1,5 @@
+#!/bin/sh
+# Nothing to configure on Windows: src/Makevars.win is used as it is. This
+# file exists because R warns about a package that has a configure script
+# but none for Windows.
+exit 0

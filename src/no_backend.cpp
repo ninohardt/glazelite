@@ -18,8 +18,8 @@ namespace {
 SEXP unavailable() {
   Rf_error("%s",
            "glazelite cannot be used on this system: it was built with a C++ "
-           "standard library that is too old for the 'Glaze' library (no C++20 "
-           "concepts). Install glazelite from source with a newer compiler "
+           "compiler or standard library that is too old for the 'Glaze' "
+           "library. Install glazelite from source with a newer compiler "
            "toolchain, or use the 'jsonlite' package. See ?glazelite_available.");
   return R_NilValue;  // not reached
 }

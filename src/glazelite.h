@@ -17,6 +17,9 @@
 // The package then still builds and installs, but without the reader and
 // the writer: every entry point reports that glazelite cannot be used on
 // this system (see no_backend.cpp) and glazelite_available() returns FALSE.
+// The configure script defines GLAZELITE_NO_CXX23 for the other case in
+// which Glaze cannot be compiled: the compiler rejects the flag with which R
+// selects C++23, and the package is compiled as C++17 instead.
 // Nothing else switches this on: any other build problem stays an error.
 // GLAZELITE_FORCE_NO_BACKEND builds this variant on any system, for testing.
 #if defined(__has_include)
@@ -24,7 +27,8 @@
 #include <version>
 #endif
 #endif
-#if defined(GLAZELITE_FORCE_NO_BACKEND) || !defined(__cpp_lib_concepts) || \
+#if defined(GLAZELITE_FORCE_NO_BACKEND) || defined(GLAZELITE_NO_CXX23) || \
+    !defined(__cpp_lib_concepts) || \
     __cpp_lib_concepts < 202002L || (defined(_LIBCPP_VERSION) && _LIBCPP_VERSION < 13000)
 #define GLAZELITE_NO_BACKEND 1
 #endif

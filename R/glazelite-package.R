@@ -20,9 +20,9 @@
 #' projects. See the file `COPYRIGHTS` in the installed package for details.
 #'
 #' @section Systems where glazelite cannot run:
-#' Glaze needs a C++ standard library with the C++20 concepts. Where the
-#' package is built with an older one, it installs but cannot read or write
-#' JSON; see [glazelite_available()].
+#' Glaze needs a C++23 compiler and a C++ standard library with the C++20
+#' concepts. Where the package is built without them, it installs but cannot
+#' read or write JSON; see [glazelite_available()].
 #'
 #' @keywords internal
 #' @useDynLib glazelite, .registration = TRUE
@@ -30,14 +30,16 @@
 
 #' Is glazelite usable on this system?
 #'
-#' glazelite is built on the 'Glaze' C++ library, which needs a C++ standard
-#' library that provides the C++20 concepts. Some build systems do not have
-#' one: the binary packages that CRAN builds for Intel Macs use the macOS 11
-#' SDK, whose standard library is too old. On such a system the package still
-#' installs, so that packages and scripts that merely mention it keep working,
-#' but it contains no JSON reader or writer. Every function that needs them,
-#' such as [toJSON()] and [fromJSON()], then stops with an error that says
-#' so, and a message is shown when the package is attached.
+#' glazelite is built on the 'Glaze' C++ library, which needs a C++23
+#' compiler and a C++ standard library that provides the C++20 concepts. Some
+#' build systems do not have them: the binary packages that CRAN builds for
+#' Intel Macs use the macOS 11 SDK, whose standard library is too old, and a
+#' compiler can be too old to accept the option with which R selects C++23.
+#' On such a system the package still installs, so that packages and scripts
+#' that merely mention it keep working, but it contains no JSON reader or
+#' writer. Every function that needs them, such as [toJSON()] and
+#' [fromJSON()], then stops with an error that says so, and a message is shown
+#' when the package is attached.
 #'
 #' Use this function to choose another JSON package where glazelite cannot
 #' run. Installing glazelite from source with a current compiler toolchain
@@ -60,7 +62,8 @@ glazelite_available <- function() {
   if (!glazelite_available()) {
     packageStartupMessage(
       "glazelite cannot read or write JSON on this system: it was built with ",
-      "a C++ standard library that is too old. See ?glazelite_available."
+      "a C++ compiler or standard library that is too old. ",
+      "See ?glazelite_available."
     )
   }
 }

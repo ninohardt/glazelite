@@ -12,3 +12,4 @@ src/*.d
 docs/
 ledger.md
 *.zip
+src/Makevars

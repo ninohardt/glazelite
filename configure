@@ -1,0 +1,48 @@
+#!/bin/sh
+# Writes src/Makevars from src/Makevars.in.
+#
+# glazelite needs C++23. This script covers one case in which R has a C++23
+# compiler that cannot be used: the compiler rejects the flag that R passes
+# to it to select C++23. Compilation would then stop before any file is
+# read. That is so on CRAN's r-oldrel-macos-arm64, where R was built with
+# Apple clang 16 and passes -std=gnu++23, while packages are compiled with
+# Apple clang 14, which knows that standard only as -std=gnu++2b.
+#
+# In that case the package is compiled as C++17 without its JSON reader and
+# writer, as it is where the C++ standard library is too old (see
+# src/glazelite.h and ?glazelite_available). Any other problem is left to
+# the normal build, which reports it.
+
+: "${R_HOME=`R RHOME`}"
+if test -z "${R_HOME}"; then
+  echo "configure: could not determine R_HOME" >&2
+  exit 1
+fi
+
+CXX23=`"${R_HOME}/bin/R" CMD config CXX23 2>/dev/null`
+CXX23STD=`"${R_HOME}/bin/R" CMD config CXX23STD 2>/dev/null`
+
+cxx_std=CXX23
+defs=
+
+if test -n "${CXX23}" && test -n "${CXX23STD}"; then
+  echo 'int main() { return 0; }' > conftest.cpp
+  # The compiler works without the flag and fails with it: the flag is the
+  # problem. If it fails either way, the normal build shows why.
+  if ${CXX23} -c conftest.cpp -o conftest.o > /dev/null 2>&1; then
+    if ${CXX23} ${CXX23STD} -c conftest.cpp -o conftest.o > conftest.log 2>&1; then
+      :
+    else
+      echo "configure: the C++23 compiler '${CXX23}' rejects the flag '${CXX23STD}':"
+      sed -e 's/^/configure:   /' -e 5q conftest.log
+      echo "configure: building glazelite as C++17 without its JSON reader and writer;"
+      echo "configure: see ?glazelite_available"
+      cxx_std=CXX17
+      defs=' -DGLAZELITE_NO_CXX23'
+    fi
+  fi
+  rm -f conftest.cpp conftest.o conftest.log
+fi
+
+sed -e "s|@CXX_STD@|${cxx_std}|" -e "s|@DEFS@|${defs}|" src/Makevars.in > src/Makevars
+exit 0

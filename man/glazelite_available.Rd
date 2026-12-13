@@ -11,14 +11,16 @@ glazelite_available()
 built without that ability.
 }
 \description{
-glazelite is built on the 'Glaze' C++ library, which needs a C++ standard
-library that provides the C++20 concepts. Some build systems do not have
-one: the binary packages that CRAN builds for Intel Macs use the macOS 11
-SDK, whose standard library is too old. On such a system the package still
-installs, so that packages and scripts that merely mention it keep working,
-but it contains no JSON reader or writer. Every function that needs them,
-such as \code{\link[=toJSON]{toJSON()}} and \code{\link[=fromJSON]{fromJSON()}}, then stops with an error that says
-so, and a message is shown when the package is attached.
+glazelite is built on the 'Glaze' C++ library, which needs a C++23
+compiler and a C++ standard library that provides the C++20 concepts. Some
+build systems do not have them: the binary packages that CRAN builds for
+Intel Macs use the macOS 11 SDK, whose standard library is too old, and a
+compiler can be too old to accept the option with which R selects C++23.
+On such a system the package still installs, so that packages and scripts
+that merely mention it keep working, but it contains no JSON reader or
+writer. Every function that needs them, such as \code{\link[=toJSON]{toJSON()}} and
+\code{\link[=fromJSON]{fromJSON()}}, then stops with an error that says so, and a message is shown
+when the package is attached.
 }
 \details{
 Use this function to choose another JSON package where glazelite cannot
