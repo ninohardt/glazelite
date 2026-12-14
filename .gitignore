@@ -13,3 +13,4 @@ docs/
 ledger.md
 *.zip
 src/Makevars
+.local/

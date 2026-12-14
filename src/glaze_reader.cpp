@@ -2978,8 +2978,15 @@ std::string read_file_bytes(SEXP path, bool name_in_error = false, bool* compres
       throw std::runtime_error("JSON file is too large");
     content.resize(static_cast<size_t>(end_pos));
     file.seekg(0);
-    if (!file.read(content.data(), end_pos))
-      throw std::runtime_error("cannot read JSON file");
+    // Read in pieces: on Windows a single read of more than INT_MAX bytes
+    // fails, so that a file of 2 GiB or more could not be read at all.
+    constexpr size_t piece = size_t{64} * 1024 * 1024;
+    for (size_t offset = 0; offset < content.size();) {
+      const size_t n = std::min(piece, content.size() - offset);
+      if (!file.read(content.data() + offset, static_cast<std::streamsize>(n)))
+        throw std::runtime_error("cannot read JSON file");
+      offset += n;
+    }
   } else {
     file.clear();
     file.seekg(0);

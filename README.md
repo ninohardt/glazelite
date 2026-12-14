@@ -282,6 +282,17 @@ For bounded memory with NDJSON, use `stream_in()` with a handler and a
 positive whole number for `pagesize`. Embedded NUL bytes are errors.
 The final line may end without a newline.
 
+On Windows, glazelite 0.2.0 cannot read a file of 2 GiB or more and stops
+with "cannot read JSON file". The development version reads such files;
+writing them works in both.
+
+Files above 2 GiB are too large for the package checks. They are tested by
+hand before a release:
+
+```sh
+Rscript tools/large-files.R
+```
+
 ## Other formats
 
 glazelite reads and writes JSON only. Preliminary work has started on

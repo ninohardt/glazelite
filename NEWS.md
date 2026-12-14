@@ -1,3 +1,14 @@
+# glazelite (development version)
+
+* On Windows, `read_json()`, `fromJSON()` with a file path and `stream_in()`
+  with a file path can read files of 2 GiB and more. 0.2.0 stopped there with
+  the error "cannot read JSON file", because it asked for the whole file in
+  one read, which Windows refuses above 2^31 - 1 bytes. Files are now read in
+  pieces of 64 MiB. Writing was not affected.
+* `tools/large-files.R` writes and reads files above 2 GiB and checks that
+  every value comes back unchanged. It is run by hand before a release and
+  is not part of the package checks, which cannot hold files of that size.
+
 # glazelite 0.2.0
 
 ## Faster
