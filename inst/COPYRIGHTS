@@ -7,9 +7,9 @@ and are licensed under the MIT license (see the file LICENSE).
 The package bundles third-party C++ headers under 'inst/include/glaze'. They
 are a subset of the 'Glaze' library; the bundled commit is recorded in
 'inst/include/GLAZE-COMMIT'. Only the headers needed for reading and
-writing JSON and for reading TOML are included.
+writing JSON and for reading TOML and YAML are included.
 
-Two changes were made to the upstream files, both because CRAN policy does not
+Two changes were made to the upstream files because CRAN policy does not
 allow packages to disable compiler diagnostics:
 
   * Lines of the form '#pragma GCC diagnostic ignored ...' and
@@ -19,8 +19,17 @@ allow packages to disable compiler diagnostics:
     '__extension__ typedef unsigned __int128 <name>;', which declares the same
     type without a pedantic warning.
 
-Each changed line is marked with '[glazelite]'. The headers are otherwise
-identical to upstream.
+A third change is in 'yaml/read.hpp' only. It is the change that pull request
+3135 of the 'Glaze' repository proposes ("yaml: read a plain scalar with a
+typed prefix as a string", https://github.com/stephenberry/glaze/pull/3135,
+contributed to that repository by the GitHub user omer-salem), which was
+not merged at the bundled commit. With it a plain YAML value that starts
+like a number, a boolean or null and goes on, such as '30 days', is read as a
+string and is not a syntax error. It will be dropped when the bundled commit
+contains it.
+
+Each changed line or block is marked with '[glazelite]'. The headers are
+otherwise identical to upstream.
 
 -------------------------------------------------------------------------------
 Glaze                                   https://github.com/stephenberry/glaze

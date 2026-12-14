@@ -305,12 +305,15 @@ Rscript tools/large-files.R
 ## Other formats
 
 The released glazelite reads and writes JSON only. Work on other formats
-that Glaze can read and write has started with TOML, and YAML is to follow.
-The aim is that standard R objects can be written and read back unchanged,
-as far as each format allows, with the same rules as for JSON. The
-discussion is in [issue 1](https://github.com/ninohardt/glazelite/issues/1).
+that Glaze can read and write has started with TOML and YAML. The aim is
+that standard R objects can be written and read back unchanged, as far as
+each format allows, with the same rules as for JSON. The discussion is in
+[issue 1](https://github.com/ninohardt/glazelite/issues/1).
 
-The development version on the branch `extra-format` reads and writes TOML:
+The development version on the branch `extra-format` reads and writes TOML
+and reads YAML.
+
+### TOML
 
 ```r
 fromTOML('
@@ -387,6 +390,52 @@ Each of the 214 valid documents of the toml-test suite that `fromTOML()`
 reads is written and read back unchanged when it is read as a list
 (`simplifyVector = FALSE`). With the default arguments 213 are: in one, a
 list of single values is written like a vector and comes back as a vector.
+
+### YAML
+
+```r
+fromYAML("
+title: Example
+answer: yes
+expires: 30 days
+users:
+  - name: Ann
+    admin: true
+  - name: Bob
+    admin: false
+")
+#> $title
+#> [1] "Example"
+#>
+#> $answer
+#> [1] "yes"
+#>
+#> $expires
+#> [1] "30 days"
+#>
+#> $users
+#>   name admin
+#> 1  Ann  TRUE
+#> 2  Bob FALSE
+```
+
+`fromYAML()` takes text and `readYAML()` a file. The result is what
+`fromJSON()` returns for the same data, with the same arguments. Plain values
+follow YAML 1.2, so `yes`, `no`, `on` and `off` are strings and not logical
+values as in YAML 1.1, a key `y` stays `y`, and `1e3` is a number. Dates stay
+strings, because YAML 1.2 has no type for them. Anchors and aliases are
+resolved. Text that holds several documents is an error, and a key that a
+mapping gives more than once keeps its last value, as in `fromJSON()`, with a
+warning that names it.
+
+The reader is Glaze's, with one change that Glaze has not merged yet: a
+value that starts like a number and goes on, such as `30 days` or `1,000`, is
+a string and not a syntax error. Of the 402 tests of the public
+[yaml-test-suite](https://github.com/yaml/yaml-test-suite) it rejects all 94
+invalid documents and reads all 256 valid documents that have a JSON form as
+expected; the 18 valid streams of several documents are the error described
+above. Mappings and sequences can be nested 64 levels deep. There is no YAML
+writer yet.
 
 ## Credits
 

@@ -590,45 +590,6 @@ char free_marker(std::string_view text) noexcept {
   return 0;
 }
 
-void json_string(std::string& out, std::string_view s) {
-  if (s.find('\0') != std::string_view::npos)
-    throw std::runtime_error("the TOML document has a string or a key with the character U+0000, "
-                             "which R strings cannot hold");
-  out += '"';
-  for (const char ch : s) {
-    const unsigned char c = static_cast<unsigned char>(ch);
-    if (c == '"' || c == '\\') {
-      out += '\\';
-      out += ch;
-    } else if (c < 0x20) {
-      char buf[8];
-      std::snprintf(buf, sizeof(buf), "\\u%04x", static_cast<unsigned>(c));
-      out += buf;
-    } else {
-      out += ch;
-    }
-  }
-  out += '"';
-}
-
-// Writes a float so that the JSON reader returns a double: it reads a number
-// without a decimal point as an integer where the value allows.
-void json_double(std::string& out, double d) {
-  if (std::isnan(d)) {
-    out += "-N";  // see direct_parser::allow_nonfinite() in glaze_reader.cpp
-  } else if (std::isinf(d)) {
-    out += d > 0 ? "-I" : "-J";
-  } else {
-    char buf[64];
-    char* const end = glz::to_chars(buf, d);
-    char* const exponent = std::find_if(buf, end, [](char c) { return c == 'e' || c == 'E'; });
-    const bool point = std::find(buf, exponent, '.') != exponent;
-    out.append(buf, exponent);
-    if (!point) out += ".0";
-    out.append(exponent, end);
-  }
-}
-
 void json_value(std::string& out, const glz::generic_i64& v, unsigned depth) {
   // The JSON reader stops at 1000 levels.
   if (depth > 900) throw std::runtime_error("invalid TOML: tables and arrays are nested too deeply");
@@ -638,7 +599,7 @@ void json_value(std::string& out, const glz::generic_i64& v, unsigned depth) {
     for (const auto& [key, member] : v.get_object()) {
       if (!first) out += ',';
       first = false;
-      json_string(out, key);
+      glazelite::append_json_string(out, key, "TOML");
       out += ':';
       json_value(out, member, depth + 1);
     }
@@ -653,13 +614,13 @@ void json_value(std::string& out, const glz::generic_i64& v, unsigned depth) {
     }
     out += ']';
   } else if (v.is_string()) {
-    json_string(out, v.get<std::string>());
+    glazelite::append_json_string(out, v.get<std::string>(), "TOML");
   } else if (v.is_boolean()) {
     out += v.get<bool>() ? "true" : "false";
   } else if (v.holds<int64_t>()) {
     out += std::to_string(v.get<int64_t>());
   } else if (v.holds<double>()) {
-    json_double(out, v.get<double>());
+    glazelite::append_json_double(out, v.get<double>());
   } else {
     out += "null";  // TOML has no null; kept for completeness
   }
@@ -821,10 +782,49 @@ SEXP toml_object(std::string_view input, bool sv, bool sdf, bool sm, bool ndf) {
 
 }  // namespace
 
-// fromTOML(): `txt` is one string.
 bool glazelite::valid_utf8_text(const char* p, const char* e, size_t& line) noexcept {
   return valid_utf8(p, e, line);
 }
+
+void glazelite::append_json_string(std::string& out, std::string_view s, const char* format) {
+  if (s.find('\0') != std::string_view::npos)
+    throw std::runtime_error(std::string("the ") + format +
+                             " document has a string or a key with the character U+0000, "
+                             "which R strings cannot hold");
+  out += '"';
+  for (const char ch : s) {
+    const unsigned char c = static_cast<unsigned char>(ch);
+    if (c == '"' || c == '\\') {
+      out += '\\';
+      out += ch;
+    } else if (c < 0x20) {
+      char buf[8];
+      std::snprintf(buf, sizeof(buf), "\\u%04x", static_cast<unsigned>(c));
+      out += buf;
+    } else {
+      out += ch;
+    }
+  }
+  out += '"';
+}
+
+void glazelite::append_json_double(std::string& out, double d) {
+  if (std::isnan(d)) {
+    out += "-N";  // see direct_parser::allow_nonfinite() in glaze_reader.cpp
+  } else if (std::isinf(d)) {
+    out += d > 0 ? "-I" : "-J";
+  } else {
+    char buf[64];
+    char* const end = glz::to_chars(buf, d);
+    char* const exponent = std::find_if(buf, end, [](char c) { return c == 'e' || c == 'E'; });
+    const bool point = std::find(buf, exponent, '.') != exponent;
+    out.append(buf, exponent);
+    if (!point) out += ".0";
+    out.append(exponent, end);
+  }
+}
+
+// fromTOML(): `txt` is one string.
 
 extern "C" SEXP glazelite_from_toml(SEXP txt, SEXP simplify_vector, SEXP simplify_data_frame,
                                     SEXP simplify_matrix, SEXP nested_data_frame) {

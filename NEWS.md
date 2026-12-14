@@ -1,5 +1,18 @@
 # glazelite (development version)
 
+* New: `fromYAML()` reads YAML text and `readYAML()` reads a YAML file. A
+  document gives the R object that `fromJSON()` gives for the same data, with
+  the same arguments, so a sequence of mappings is a data frame. Plain values
+  follow YAML 1.2: `yes`, `no`, `on` and `off` are strings, and dates stay
+  strings. Anchors and aliases are resolved. Text with several documents is
+  an error. A key that a mapping gives more than once keeps its last value,
+  as in `fromJSON()`, and gives a warning. The reader is the one of 'Glaze',
+  with one change that upstream has not merged yet, so that a value such as
+  `30 days` or `1,000` is read as a string instead of being an error. It is
+  tested against the public `yaml-test-suite`, which `tools/yaml-test.R`
+  runs by hand: all 94 invalid documents are rejected and all 256 valid
+  documents that have a JSON form are read as expected. There is no YAML
+  writer yet.
 * New: `toTOML()` writes an R object as TOML text and `writeTOML()` writes it
   to a file. A named list is a table, a data frame an array of tables, and
   the other rules are those of `toJSON()`. `Date` and `POSIXct` are written

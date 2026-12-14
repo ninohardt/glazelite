@@ -11,8 +11,16 @@
 # This directory is listed in .Rbuildignore and is not part of the built
 # package.
 
-# glaze/toml.hpp is for src/glaze_toml.cpp.
-entry_points <- c("glaze/json.hpp", "glaze/core/istream_buffer.hpp", "glaze/toml.hpp")
+# glaze/toml.hpp is for src/glaze_toml.cpp and glaze/yaml.hpp for
+# src/glaze_yaml.cpp.
+entry_points <- c("glaze/json.hpp", "glaze/core/istream_buffer.hpp", "glaze/toml.hpp",
+                  "glaze/yaml.hpp")
+
+# Changes to the bundled headers that upstream has not merged yet, as unified
+# diffs against the files this script writes, with paths from the package
+# root. They are applied last, with 'git apply', and are described in
+# inst/COPYRIGHTS. Remove a diff once the bundled commit contains its change.
+patch_dir <- file.path("tools", "glaze-patches")
 
 args <- commandArgs(trailingOnly = TRUE)
 if (!length(args)) stop("usage: Rscript tools/vendor-glaze.R <glaze checkout> [<commit>]")
@@ -98,6 +106,13 @@ for (file in reachable) {
 }
 cat(sprintf("Removed %d diagnostic-suppressing pragmas, marked %d __int128 aliases as extensions\n",
             patched, aliases))
+
+patches <- sort(list.files(patch_dir, pattern = "\\.diff$", full.names = TRUE))
+for (patch in patches) {
+  status <- system2("git", c("apply", "--whitespace=nowarn", shQuote(patch)))
+  if (status != 0L) stop("the patch does not apply: ", patch)
+  cat("Applied", patch, "\n")
+}
 
 license <- file.path(checkout, "LICENSE")
 if (file.exists(license)) file.copy(license, file.path(dest, "GLAZE-LICENSE"), overwrite = TRUE)

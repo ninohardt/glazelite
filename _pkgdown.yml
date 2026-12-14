@@ -48,6 +48,10 @@ reference:
     contents:
       - fromTOML
       - toTOML
+  - title: Read YAML
+    desc: YAML text and files, with the rules of fromJSON().
+    contents:
+      - fromYAML
   - title: Reformat and check JSON text
     contents:
       - prettify

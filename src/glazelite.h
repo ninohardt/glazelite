@@ -10,6 +10,7 @@
 #include <exception>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 
 // GLAZELITE_NO_BACKEND is defined when the C++ standard library is too old
 // for the bundled Glaze headers, which need the C++20 library concepts
@@ -83,6 +84,17 @@ std::string read_file(SEXP path);
 // Whether the bytes are UTF-8 as RFC 3629 defines it. Sets `line` to the
 // line of the first offending byte. Defined in glaze_toml.cpp.
 bool valid_utf8_text(const char* p, const char* e, size_t& line) noexcept;
+
+// Appends `s` as a JSON string, for a reader of another format that writes
+// JSON text for read_generated_json(). Throws when `s` holds the character
+// U+0000, which R strings cannot hold; `format` names the format of the
+// document in that message. Defined in glaze_toml.cpp.
+void append_json_string(std::string& out, std::string_view s, const char* format);
+
+// Appends a float so that the JSON reader returns a double: a decimal point
+// is added where the shortest form has none, and Inf, -Inf and NaN are
+// written as the tokens named above. Defined in glaze_toml.cpp.
+void append_json_double(std::string& out, double d);
 
 // The text that the JSON writer gives for `x` with the options `opts` of
 // .writer_options(), for a writer of another format. With the option `toml`
