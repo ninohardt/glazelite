@@ -231,6 +231,11 @@ struct options {
   bool always_decimal = false;
   int rownames = NA_LOGICAL;   // NA: write character row names only
   SEXP time_format = R_NilValue;
+  // For toTOML(): the text is not JSON but what glaze_toml_write.cpp reads.
+  // A value that JSON cannot carry is written as '@' and the TOML literal:
+  // a date, a date with a time (time_format then returns seconds since
+  // 1970), and inf, -inf and nan. A missing value is still null.
+  bool toml = false;
 
   explicit options(SEXP x) {
     if (TYPEOF(x) != VECSXP) throw std::runtime_error("invalid JSON options");
@@ -256,11 +261,13 @@ struct options {
     time_format = list_element(x, "time_format");
     if (!Rf_isFunction(time_format))
       throw std::runtime_error("invalid JSON option: time_format");
+    toml = flag_option(x, "toml");
   }
 };
 
 // How the elements of one atomic vector are written.
-enum class kind { lgl, integer, real, str, factor, date, mongo };
+// `stamp` is a date with a time for toTOML(), as seconds since 1970.
+enum class kind { lgl, integer, real, str, factor, date, mongo, stamp };
 
 struct vec {
   SEXP x = R_NilValue;       // the vector that is indexed, possibly converted
@@ -345,8 +352,9 @@ GLZ_ALWAYS_INLINE char* write_escaped_byte(char* dst, unsigned char c) noexcept 
   }
 }
 
+// toTOML() gives the same message, so it does not name the format.
 constexpr const char* kBytesError =
-    "strings with \"bytes\" encoding cannot be written as JSON";
+    "strings with \"bytes\" encoding cannot be written";
 
 // Encodes an R CHARSXP as a JSON string into a std::string (used for
 // pre-encoding data-frame keys and factor levels once per column).
@@ -816,6 +824,7 @@ class writer {
           else if (std::strcmp(name, "numeric") && std::strcmp(name, "integer") &&
                    std::strcmp(name, "character") && std::strcmp(name, "logical") &&
                    std::strcmp(name, "json") && std::strcmp(name, "glazelite_json") &&
+                   std::strcmp(name, "glazelite_toml") &&
                    std::strcmp(name, "noquote"))
             throw std::runtime_error(std::string("unsupported R class: ") + name);
         }
@@ -828,7 +837,10 @@ class writer {
       if (failed || res == nullptr)
         throw std::runtime_error("could not convert date-time values");
       v.x = guard.add(res);
-      if (TYPEOF(v.x) == STRSXP) v.k = kind::str;
+      if (opt_.toml) {
+        if (TYPEOF(v.x) != REALSXP) throw std::runtime_error("could not convert date-time values");
+        v.k = kind::stamp;
+      } else if (TYPEOF(v.x) == STRSXP) v.k = kind::str;
       else if (TYPEOF(v.x) == REALSXP)
         v.k = opt_.posixt == options::posix::mongo ? kind::mongo : kind::real;
       else throw std::runtime_error("could not convert date-time values");
@@ -890,6 +902,7 @@ class writer {
 
   void write_nonfinite(double value) {
     if (R_IsNA(value)) missing("NA");
+    else if (opt_.toml) out_.literal(R_IsNaN(value) ? "@nan" : value < 0 ? "@-inf" : "@inf");
     else if (R_IsNaN(value)) missing("NaN");
     else missing(value < 0 ? "-Inf" : "Inf");
   }
@@ -1034,6 +1047,15 @@ class writer {
     int64_t year;
     unsigned month, day;
     civil_from_days(static_cast<int64_t>(std::floor(days)), year, month, day);
+    if (opt_.toml) [[unlikely]] {
+      if (year < 0 || year > 9999)
+        throw std::runtime_error("TOML has no date outside the years 0 to 9999");
+      char buf[40];
+      const int len = std::snprintf(buf, sizeof(buf), "@%04u-%02u-%02u",
+                                    static_cast<unsigned>(year), month, day);
+      out_.append(buf, static_cast<size_t>(len));
+      return;
+    }
     if (year >= 0 && year <= 9999) [[likely]] {
       out_.ensure(12);
       char* p = out_.cur();
@@ -1053,6 +1075,44 @@ class writer {
     const int len = std::snprintf(buf, sizeof(buf), "\"%04lld-%02u-%02u\"",
                                   static_cast<long long>(year), month, day);
     out_.append(buf, static_cast<size_t>(len));
+  }
+
+  // For toTOML(): a date with a time, in UTC, to the microsecond, which is
+  // what the seconds of a POSIXct can tell apart for dates of this century.
+  void stamp(double seconds) {
+    if (!std::isfinite(seconds)) { missing("NA"); return; }
+    const double scaled = std::round(seconds * 1e6);
+    if (std::fabs(scaled) > 4e17) throw std::runtime_error("TOML has no date outside the years 0 to 9999");
+    const int64_t micros = static_cast<int64_t>(scaled);
+    int64_t whole = micros / 1000000, fraction = micros % 1000000;
+    if (fraction < 0) { fraction += 1000000; --whole; }
+    int64_t days = whole / 86400, clock = whole % 86400;
+    if (clock < 0) { clock += 86400; --days; }
+    int64_t year;
+    unsigned month, day;
+    civil_from_days(days, year, month, day);
+    if (year < 0 || year > 9999)
+      throw std::runtime_error("TOML has no date outside the years 0 to 9999");
+    char buf[64];
+    int len = std::snprintf(buf, sizeof(buf), "@%04u-%02u-%02uT%02u:%02u:%02u",
+                            static_cast<unsigned>(year), month, day,
+                            static_cast<unsigned>(clock / 3600),
+                            static_cast<unsigned>(clock / 60 % 60),
+                            static_cast<unsigned>(clock % 60));
+    if (fraction != 0) {
+      len += std::snprintf(buf + len, sizeof(buf) - static_cast<size_t>(len), ".%06u",
+                           static_cast<unsigned>(fraction));
+      while (buf[len - 1] == '0') --len;
+    }
+    buf[len++] = 'Z';
+    out_.append(buf, static_cast<size_t>(len));
+  }
+
+  // Whether toTOML() writes this cell of a data frame although is_missing()
+  // holds for it: inf and nan are values in TOML.
+  bool toml_keeps(const vec& v, R_xlen_t i) const {
+    if (!opt_.toml || v.k != kind::real) return false;
+    return !R_IsNA(v.reals ? v.reals[i] : REAL_ELT(v.x, i));
   }
 
   static bool is_missing(const vec& v, R_xlen_t i) {
@@ -1120,6 +1180,9 @@ class writer {
         out_.set_cur(p);
         break;
       }
+      case kind::stamp:
+        stamp(v.reals ? v.reals[i] : REAL_ELT(v.x, i));
+        break;
     }
   }
 
@@ -1300,7 +1363,10 @@ class writer {
       if (i) out_.put(',');
       newline(depth + 1);
       SEXP name = STRING_ELT(names, i);
-      if (name == NA_STRING || Rf_length(name) == 0) {
+      if (opt_.toml && name != NA_STRING && Rf_length(name) == 0) {
+        // TOML has the empty key, and fromTOML() returns it as this name.
+        out_.literal("\"\"");
+      } else if (name == NA_STRING || Rf_length(name) == 0) {
         // As in jsonlite, an element without a name is keyed by its position.
         out_.ensure(24);
         char* p = out_.cur();
@@ -1427,6 +1493,7 @@ class writer {
           case kind::factor:  bound += opt_.factor_integer ? 16 : (col.max_level_len + 4); break;
           case kind::date:    bound += 40; break;
           case kind::mongo:   bound += 52; break;
+          case kind::stamp:   bound += 40; break;
         }
       }
       f.fast_row_bound = bound;
@@ -1577,6 +1644,8 @@ class writer {
           *p++ = '}';
           break;
         }
+        case kind::stamp:
+          break;  // toTOML() sets always_decimal, which rules this path out
       }
     }
     if (f.row_names != R_NilValue) {
@@ -1610,7 +1679,10 @@ class writer {
       const column& col = f.cols[j];
       const bool plain = !col.nested && !col.is_list && !col.is_matrix;
       // Missing fields are omitted from records, as in jsonlite.
-      if (plain && !values && !opt_.na_string && is_missing(col.v, row)) continue;
+      if (plain && !values && !opt_.na_string && is_missing(col.v, row) &&
+          !toml_keeps(col.v, row)) continue;
+      // TOML has no null: a NULL cell of a list column is left out as well.
+      if (opt_.toml && col.is_list && VECTOR_ELT(col.x, row) == R_NilValue) continue;
       begin_field(col);
       if (col.nested) {
         // A data-frame column contributes its own row as a nested record.
@@ -1843,6 +1915,17 @@ SEXP warn_row_column(SEXP result, bool replaced) {
 }
 
 }  // namespace
+
+// See glazelite.h.
+std::string glazelite::write_generated_json(SEXP x, SEXP opts, bool& row_column_replaced) {
+  const options opt(opts);
+  output out(nullptr, false, estimate_size(x));
+  writer w(out, opt);
+  w.value(x);
+  out.finish();
+  row_column_replaced = w.row_column_replaced();
+  return std::string(out.data(), out.size());
+}
 
 extern "C" SEXP glazelite_to_json(SEXP x, SEXP opts) {
   bool replaced = false;

@@ -1,6 +1,7 @@
-# fromTOML() and readTOML(). The public TOML test suite is run by hand with
-# tools/toml-test.R; this script checks what that suite cannot: the R objects
-# that come out, and the errors.
+# fromTOML(), readTOML(), toTOML() and writeTOML(). The public TOML test suite
+# is run by hand with tools/toml-test.R; this script checks what that suite
+# cannot: the R objects that come out, the errors, and the text that is
+# written.
 library(glazelite)
 # Nothing to test where the package was built without its reader and writer;
 # tests/availability.R covers that build.
@@ -244,6 +245,193 @@ check(grepl("invalid TOML", message_of(fromTOML(paste0("a = ", strrep("{b = ", 5
 check(grepl("invalid TOML", message_of(fromTOML(paste0(paste(rep("a", 100000L), collapse = "."), " = 1"))), fixed = TRUE),
       "a key with 100000 parts: no error")
 
+## ---- toTOML(): layout ---------------------------------------------------------
+text <- function(x, ...) unclass(toTOML(x, ...))
+# Plain values, then sections in their order; a table without plain values of
+# its own gets no header.
+x <- list(title = "Example", n = 1L, ratio = 0.5, on = TRUE, tags = c("a", "b"),
+          server = list(host = "localhost", ports = c(8001L, 8002L), limits = list(cpu = 4L)),
+          only = list(sub = list(k = "v")),
+          user = data.frame(name = c("Ann", "Bob"), admin = c(TRUE, FALSE)))
+check(identical(text(x), paste0(
+  'title = "Example"\nn = 1\nratio = 0.5\non = true\ntags = ["a", "b"]\n',
+  '\n[server]\nhost = "localhost"\nports = [8001, 8002]\n',
+  '\n[server.limits]\ncpu = 4\n',
+  '\n[only.sub]\nk = "v"\n',
+  '\n[[user]]\nname = "Ann"\nadmin = true\n',
+  '\n[[user]]\nname = "Bob"\nadmin = false\n')), "layout with sections")
+check(identical(fromTOML(toTOML(x)), x), "the list with sections is not read back as it was")
+# A table or a data frame that a plain value follows keeps its place.
+x <- list(a = list(x = 1L, deep = list(y = "z"), none = structure(list(), names = character())),
+          rows = data.frame(id = 1:2, s = c("u", "v")), last = 2L, tail = list(k = 1L))
+check(identical(text(x), paste0(
+  'a.x = 1\na.deep.y = "z"\na.none = {}\n',
+  'rows = [\n  { id = 1, s = "u" },\n  { id = 2, s = "v" },\n]\n',
+  'last = 2\n\n[tail]\nk = 1\n')), "layout with dotted keys and inline tables")
+check(identical(fromTOML(toTOML(x)), x), "the list with dotted keys is not read back as it was")
+check(identical(names(fromTOML(toTOML(list(z = list(a = 1L), y = 1L, x = list(b = 2L), w = 2L)))), c("z", "y", "x", "w")),
+      "the order of the members is not kept")
+# Sections inside the rows of an array of tables.
+x <- list(d = data.frame(id = 1:2))
+x$d$pos <- data.frame(x = c(1.5, 2.5), y = c("u", "v"))
+x$d$tags <- list(c("a", "b"), c("c", "d"))
+x$d$kids <- list(data.frame(k = 1:2), data.frame(k = 3:4))
+check(identical(text(x), paste0(
+  '[[d]]\nid = 1\npos.x = 1.5\npos.y = "u"\ntags = ["a", "b"]\n\n[[d.kids]]\nk = 1\n\n[[d.kids]]\nk = 2\n',
+  '\n[[d]]\nid = 2\npos.x = 2.5\npos.y = "v"\ntags = ["c", "d"]\n\n[[d.kids]]\nk = 3\n\n[[d.kids]]\nk = 4\n')),
+  "layout of a data frame with a nested data frame and list columns")
+check(identical(fromTOML(toTOML(x)), x), "a data frame with nested parts is not read back as it was")
+check(identical(text(list()), "") && identical(text(structure(list(), names = character())), ""), "an empty list is not an empty document")
+check(identical(text(list(a = list(), b = structure(list(), names = character()))), "a = []\n\n[b]\n"), "empty array and empty table")
+check(identical(text(list(m = list(1L, "a", list(k = 1L), list(2L, list())), t = matrix(1:6, 2), r = array(1:8, c(2, 2, 2)))),
+                'm = [1, "a", { k = 1 }, [2, []]]\nt = [[1, 3, 5], [2, 4, 6]]\nr = [[[1, 5], [3, 7]], [[2, 6], [4, 8]]]\n'),
+      "mixed arrays, a matrix and an array of three dimensions")
+
+## ---- toTOML(): keys and strings --------------------------------------------------
+x <- list(1L, 2L, 3L, 4L, 5L, 6L, 7L, 8L, 9L)
+names(x) <- c("bare_Key-1", "with space", "dot.ted", "", "caf\u00e9", "q\"uote", "back\\slash", "2026-12-14", "true")
+check(identical(text(x), paste0('bare_Key-1 = 1\n"with space" = 2\n"dot.ted" = 3\n"" = 4\n"caf\u00e9" = 5\n"q\\"uote" = 6\n',
+                                '"back\\\\slash" = 7\n2026-12-14 = 8\ntrue = 9\n')), "bare and quoted keys")
+check(identical(fromTOML(toTOML(x)), x), "keys are not read back as they were")
+check(identical(text(list("a.b" = list("c d" = list(e = 1L)))), '["a.b"."c d"]\ne = 1\n'), "quoted keys in the name of a section")
+strings <- list(plain = "x", quote = "say \"hi\"", slash = "C:\\path", lines = "one\ntwo\r\nthree", tab = "a\tb",
+                control = "\001\002\037", del = "\177", accent = "caf\u00e9 \u65e5\u672c", astral = "\U0001F600", empty = "",
+                looks = "2026-12-14", number = "1", triple = "'''\"\"\"", hash = "# no comment", bs = "\b\f")
+check(identical(fromTOML(toTOML(strings)), strings), "strings are not read back as they were")
+check(identical(toupper(text(list(c = "\001\037\177", n = "a\nb"))), 'C = "\\U0001\\U001F\\U007F"\nN = "A\\NB"\n'), "control characters are not escaped")
+latin <- iconv("caf\u00e9", "UTF-8", "latin1")
+check(identical(text(list(s = latin)), 's = "caf\u00e9"\n') && identical(Encoding(text(list(s = latin))), "UTF-8"), "a Latin-1 string is not written as UTF-8")
+
+## ---- toTOML(): numbers, dates, missing values ---------------------------------------
+check(identical(text(list(i = 1L, d = 1, big = 1e22, small = 1.5e-7, neg = -2.5, zero = 0, max = .Machine$integer.max,
+                          inf = Inf, ninf = -Inf, nan = NaN, v = c(1, Inf, NaN), l = c(TRUE, FALSE))),
+                "i = 1\nd = 1.0\nbig = 1E22\nsmall = 1.5E-7\nneg = -2.5\nzero = 0.0\nmax = 2147483647\ninf = inf\nninf = -inf\nnan = nan\nv = [1.0, inf, nan]\nl = [true, false]\n"),
+      "numbers")
+x <- list(i = 1L, d = 1, big = 1e22, tiny = 5e-324, third = 1 / 3, huge = 1.7976931348623157e308, v = c(1, 2.5), w = c(1L, 2L), p = 2^53, n = -0.5)
+check(identical(fromTOML(toTOML(x)), x), "integers and doubles do not keep their types and values")
+check(identical(text(list(x = pi, y = 2), digits = 2), "x = 3.14\ny = 2.0\n"), "digits")
+x <- list(d = as.Date("2026-12-14"), old = as.Date("1900-03-01"), days = as.Date("2026-12-14") + 0:1,
+          t = as.POSIXct("2026-12-14 10:00:00", tz = "UTC"), frac = as.POSIXct(1797242400.5, tz = "UTC"),
+          before = as.POSIXct(-0.25, tz = "UTC"), times = as.POSIXct(c(0, 86400), tz = "UTC"))
+check(identical(text(x), paste0("d = 2026-12-14\nold = 1900-03-01\ndays = [2026-12-14, 2026-12-15]\nt = 2026-12-14T10:00:00Z\n",
+                                "frac = 2026-12-14T10:00:00.5Z\nbefore = 1969-12-31T23:59:59.75Z\ntimes = [1970-01-01T00:00:00Z, 1970-01-02T00:00:00Z]\n")),
+      "dates and times")
+check(identical(fromTOML(toTOML(x)), x), "dates and times are not read back as they were")
+# Another time zone: the same instant, written and read back in UTC.
+there <- as.POSIXct("2026-12-14 10:00:00", tz = "America/New_York")
+check(identical(text(list(t = there, lt = as.POSIXlt(there))), "t = 2026-12-14T15:00:00Z\nlt = 2026-12-14T15:00:00Z\n"), "a time in another zone")
+check(identical(as.numeric(fromTOML(toTOML(list(t = there)))$t), as.numeric(there)), "a time in another zone is another instant after reading")
+micro <- as.POSIXct(1797242400 + c(0.000001, 0.123456, 0.999999), tz = "UTC")
+check(identical(text(list(t = micro)), "t = [2026-12-14T10:00:00.000001Z, 2026-12-14T10:00:00.123456Z, 2026-12-14T10:00:00.999999Z]\n"), "microseconds")
+check(isTRUE(all.equal(as.numeric(fromTOML(toTOML(list(t = micro)))$t), as.numeric(micro), tolerance = 1e-15)), "microseconds after reading")
+for (bad in list(list(d = structure(4e6, class = "Date")), list(d = structure(-8e5, class = "Date")), list(t = as.POSIXct(4e11, tz = "UTC")))) {
+  check(grepl("years 0 to 9999", message_of(toTOML(bad)), fixed = TRUE), "a date outside the years 0 to 9999 is written")
+}
+# Missing values: an error that names the member, except in a data frame.
+for (bad in list(list(a = NA), list(a = NA_character_), list(a = NA_integer_), list(a = NA_real_), list(a = c(1, NA)), list(a = c("x", NA)),
+                 list(a = c(TRUE, NA)), list(a = as.Date(NA)), list(a = as.POSIXct(NA)), list(a = list(1L, NA)), list(a = factor(c("u", NA))),
+                 list(a = NULL), list(a = list(1L, NULL)), list(a = list(1L, list(k = NULL))))) {
+  check(grepl("no missing value, and `a`", message_of(toTOML(bad)), fixed = TRUE), "a missing value is written, or the error does not name it")
+}
+check(grepl("`t.inner.v`", message_of(toTOML(list(t = list(inner = list(v = c(1L, NA)))))), fixed = TRUE), "the error for a missing value names the wrong member")
+check(grepl("`a.k`", message_of(toTOML(list(a = list(list(k = NULL))))), fixed = TRUE), "the error for NULL in an array of tables names the wrong member")
+df <- data.frame(id = 1:4, name = c("a", NA, "c", "d"), score = c(1.5, NA, Inf, NaN), ok = c(TRUE, FALSE, NA, TRUE),
+                 day = as.Date("2026-12-14") + c(0, 1, NA, 3), at = as.POSIXct(c(1797242400, NA, 1797242400.5, 0), tz = "UTC"))
+check(identical(text(list(d = df[2:3, ])), "[[d]]\nid = 2\nok = false\nday = 2026-12-15\n\n[[d]]\nid = 3\nname = \"c\"\nscore = inf\nat = 2026-12-14T10:00:00.5Z\n"),
+      "missing cells of a data frame are not left out, or inf is")
+check(identical(fromTOML(toTOML(list(d = df))), list(d = df)), "a data frame with missing cells is not read back as it was")
+# Rows without a key: NULL in a list column, NA in a nested data frame.
+toml <- '[[d]]\nid = 1\ntags = ["a", "b"]\npos.x = 1\n\n[[d]]\nid = 2\n\n[[d]]\nid = 3\ntags = ["c", "d"]\npos.x = 3\n'
+x <- fromTOML(toml)
+check(is.null(x$d$tags[[2]]) && identical(x$d$pos$x, c(1L, NA, 3L)), "rows without a key are not read as NULL and NA")
+check(identical(fromTOML(toTOML(x)), x), "a data frame whose rows lack a key is not read back as it was")
+check(!grepl("tags", strsplit(text(x), "\n\n", fixed = TRUE)[[1]][2], fixed = TRUE), "a NULL cell of a list column is written")
+big <- data.frame(id = 1:2000, name = paste0("n", 1:2000), x = (1:2000) / 8, day = as.Date("2026-12-14") + 1:2000, ok = rep(c(TRUE, FALSE), 1000))
+check(identical(fromTOML(toTOML(list(r = big, m = matrix((1:6) / 2, 2), s = c("a", "b")))), list(r = big, m = matrix((1:6) / 2, 2), s = c("a", "b"))),
+      "a data frame of 2000 rows, a matrix and a vector are not read back as they were")
+check(identical(fromTOML(toTOML(list(f = factor(c("u", "v", "u"))))), list(f = c("u", "v", "u"))), "a factor is not written as its labels")
+
+## ---- toTOML(): arguments and errors ------------------------------------------------
+check(identical(text(list(a = 1L, b = "x", c = 1:2, d = I(1L), e = I("x"))), 'a = 1\nb = "x"\nc = [1, 2]\nd = [1]\ne = ["x"]\n'), "auto_unbox = TRUE and I()")
+check(identical(text(list(a = 1L, b = "x", c = unbox(2L)), auto_unbox = FALSE), 'a = [1]\nb = ["x"]\nc = 2\n'), "auto_unbox = FALSE and unbox()")
+for (bad in list(1:3, "a = 1", list(1L, 2L), data.frame(a = 1), NULL, list(list(a = 1L)), character(), c(a = 1), NA)) {
+  check(grepl("must be a named list", message_of(toTOML(bad)), fixed = TRUE), "something that is no named list is written")
+}
+check(grepl("occurs twice in the list", message_of(toTOML(list(a = 1L, a = 2L))), fixed = TRUE), "a name that occurs twice is written")
+check(grepl("occurs twice in `t.u`", message_of(toTOML(list(t = list(u = list(k = 1L, k = 2L), z = 1L)))), fixed = TRUE), "a name that occurs twice in a table with dotted keys")
+check(grepl("occurs twice", message_of(toTOML(list(a = list(list(k = 1L, k = 2L), 1L)))), fixed = TRUE), "a name that occurs twice in an inline table")
+for (bad in list(list(f = function() 1), list(x = 1i), list(r = as.raw(1)), list(e = new.env()))) check(nzchar(message_of(toTOML(bad))), "an unsupported type is written")
+broken <- "caf\xe9"
+Encoding(broken) <- "UTF-8"
+check(grepl("not valid UTF-8", message_of(toTOML(list(a = 1L, b = broken))), fixed = TRUE), "a string that is not valid UTF-8 is written")
+check(grepl("not valid UTF-8", message_of(toTOML(structure(list(1L), names = broken))), fixed = TRUE), "a name that is not valid UTF-8 is written")
+Encoding(broken) <- "bytes"
+check(grepl("bytes", message_of(toTOML(list(b = broken))), fixed = TRUE), "a string marked as bytes is written")
+check(identical(text(list(a = 1L, 2L)), 'a = 1\n"" = 2\n') && grepl("occurs twice", message_of(toTOML(list(1L, a = 2L, 3L))), fixed = TRUE), "members without a name")
+check(identical(text(list(j = toJSON(list(x = 1L)), n = noquote("x"))), 'j = "{\\"x\\":[1]}"\nn = "x"\n'), "JSON text and noquote are not written as strings")
+check(nzchar(message_of(toTOML(list(a = 1L), auto_unbox = NA))) && nzchar(message_of(toTOML(list(a = 1), digits = "x"))), "invalid arguments are accepted")
+check(identical(fromTOML(toTOML(list(a = list(b = list(c = list(d = list(e = 1L))))))), list(a = list(b = list(c = list(d = list(e = 1L)))))), "five nested tables")
+deep <- list(v = 1L)
+for (i in 1:2300) deep <- list(a = deep)
+check(nzchar(message_of(toTOML(deep))), "2300 nested tables are written")
+out <- toTOML(list(a = 1L, t = list(b = "x")))
+check(inherits(out, "glazelite_toml") && identical(utils::capture.output(print(out)), c("a = 1", "", "[t]", "b = \"x\"")), "class and print method")
+check(identical(fromTOML(out), list(a = 1L, t = list(b = "x"))), "fromTOML() does not take what toTOML() returns")
+
+## ---- writeTOML() -------------------------------------------------------------------
+path <- tempfile(fileext = ".toml")
+x <- list(title = "caf\u00e9", v = 1:3, t = list(day = as.Date("2026-12-14")), d = data.frame(a = 1:2, b = c("x", "y")))
+back <- withVisible(writeTOML(x, path))
+check(identical(back$value, path) && !back$visible, "writeTOML() does not return the path invisibly")
+bytes <- readBin(path, "raw", file.size(path))
+check(identical(bytes, charToRaw(enc2utf8(text(x)))) && !any(bytes == as.raw(13L)), "the file is not the text of toTOML() with line feeds")
+check(identical(readTOML(path), x), "readTOML() of a written file")
+check(nzchar(message_of(writeTOML(list(a = NA), path))) && identical(readTOML(path), x), "a failed write changes the file")
+writeTOML(list(a = 1L), path, auto_unbox = FALSE)
+check(identical(readLines(path), "a = [1]"), "writeTOML() does not pass its arguments on")
+check(length(list.files(dirname(path), pattern = paste0("^\\.", basename(path)), all.files = TRUE)) == 0L, "a temporary file is left behind")
+unlink(path)
+check(nzchar(message_of(suppressWarnings(writeTOML(list(a = 1L), file.path(tempdir(), "no-such-folder", "x.toml"))))), "writing into a missing folder is no error")
+
+## ---- write and read back: random lists ---------------------------------------------
+# Lists in the form fromTOML(simplifyVector = FALSE) returns must come back
+# identical, whatever their keys, strings and nesting.
+set.seed(20261214)
+parts <- c("a", "b", "key", "A-b_c", "with space", "dot.ted", "caf\u00e9", "\u65e5\u672c", "q\"uote", "back\\slash", "tab\there",
+           "new\nline", "#", "=", "[x]", "{y}", "'", "1", "true", "inf", "2026-12-14", "\U0001F600", "\001", "\177", "", " ")
+r_string <- function() paste(sample(parts, sample(0:3, 1L), TRUE), collapse = sample(c("", " ", "\n", "\"\"\"", "'''"), 1L))
+r_key <- function() paste(sample(parts, sample(1:2, 1L)), collapse = "")
+r_scalar <- function() switch(sample(7L, 1L),
+  sample(c(0L, -1L, .Machine$integer.max, sample(1000000L, 1L)), 1L),
+  sample(c(0, -1.5, 1e22, 1.5e-7, 1 / 3, 2^53, 5e-324, Inf, -Inf, NaN, 100, runif(1L) * 1e6), 1L),
+  r_string(), runif(1L) < 0.5,
+  structure(sample(c(-719528, -1, 0, 20801, 2932896), 1L), class = "Date"),
+  structure(sample(c(-62167219200, -0.125, 0, 1797242400.5, 253402300799), 1L), class = c("POSIXct", "POSIXt"), tzone = "UTC"),
+  r_string())
+r_table <- function(depth) {
+  keys <- unique(vapply(seq_len(sample(0:5, 1L)), function(i) r_key(), ""))
+  out <- lapply(keys, function(key) r_value(depth + 1L))
+  names(out) <- keys
+  if (length(out)) out else structure(list(), names = character())
+}
+r_array <- function(depth) {
+  kind <- sample(4L, 1L)
+  lapply(seq_len(sample(0:4, 1L)), function(i) {
+    switch(kind, r_scalar(), r_table(depth + 1L), r_value(depth + 1L), if (depth < 4L) r_array(depth + 1L) else r_scalar())
+  })
+}
+r_value <- function(depth) {
+  if (depth > 4L) return(r_scalar())
+  switch(sample(c(1L, 1L, 1L, 2L, 3L, 3L), 1L), r_scalar(), r_table(depth), r_array(depth))
+}
+for (i in 1:400) {
+  x <- r_table(0L)
+  toml <- tryCatch(toTOML(x), error = function(e) NULL)
+  back <- if (is.null(toml)) NULL else tryCatch(fromTOML(toml, simplifyVector = FALSE), error = function(e) NULL)
+  check(identical(back, x), "a random list is not read back as it was written")
+  check(is.null(toml) || is.list(tryCatch(fromTOML(toml), error = function(e) NULL)), "the text of a random list is not read with the default arguments")
+}
+
 ## ---- optional: under gctorture ---------------------------------------------------
 if (nzchar(Sys.getenv("GLAZELITE_TEST_GCTORTURE"))) {
   toml <- paste0('title = "', strrep("T", 80), '"\nday = 2026-12-14\nv = [1.5, inf]\n',
@@ -255,6 +443,13 @@ if (nzchar(Sys.getenv("GLAZELITE_TEST_GCTORTURE"))) {
     junk <- lapply(1:3000, function(i) paste0(strrep(sample(letters, 1), sample(1:120, 1)), i))
     check(identical(got, fromTOML(toml, simplifyVector = simplify)), paste("gctorture: fromTOML(), simplifyVector =", simplify))
   }
+  x <- list(title = strrep("T", 80), t = as.POSIXct(1797242400.5, tz = "UTC"), lt = as.POSIXlt("2026-12-14 10:00:00", tz = "UTC"),
+            sub = list(k = strrep("K", 70)), d = data.frame(name = paste0(strrep("U", 70), 1:6), at = as.POSIXct(1797242400 + 1:6, tz = "UTC")))
+  invisible(gctorture2(step = 1L))
+  got <- try(unclass(toTOML(x)), silent = TRUE)
+  invisible(gctorture2(step = 0L))
+  junk <- lapply(1:3000, function(i) paste0(strrep(sample(letters, 1), sample(1:120, 1)), i))
+  check(identical(got, unclass(toTOML(x))), "gctorture: toTOML()")
 }
 
 if (length(problems)) {

@@ -23,6 +23,7 @@ if (available) {
   stopifnot(identical(as.character(toJSON(1:3)), "[1,2,3]"))
   stopifnot(identical(fromJSON("[1,2,3]"), 1:3))
   stopifnot(identical(fromTOML("a = [1, 2, 3]"), list(a = 1:3)))
+  stopifnot(identical(unclass(toTOML(list(a = 1:3))), "a = [1, 2, 3]\n"))
 } else {
   path <- tempfile(fileext = ".json")
   writeLines("[1,2,3]", path)
@@ -54,7 +55,9 @@ if (available) {
     minify = function() minify("[1, 2, 3]"),
     validate = function() validate("[1,2,3]"),
     fromTOML = function() fromTOML("a = 1"),
-    readTOML = function() readTOML(toml)
+    readTOML = function() readTOML(toml),
+    toTOML = function() toTOML(list(a = 1)),
+    writeTOML = function() writeTOML(list(a = 2), toml)
   )
   for (name in names(calls)) {
     message_text <- tryCatch({
@@ -65,6 +68,7 @@ if (available) {
       stop(name, " did not report that glazelite is unavailable: ", message_text)
     }
   }
+  stopifnot(identical(readLines(toml), "a = 1"))
   stopifnot(!called, !isOpen(output), identical(readLines(out), "original"),
             identical(readLines(input), "[1,2,3]"))
   close(input)

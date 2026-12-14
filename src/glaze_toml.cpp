@@ -822,6 +822,10 @@ SEXP toml_object(std::string_view input, bool sv, bool sdf, bool sm, bool ndf) {
 }  // namespace
 
 // fromTOML(): `txt` is one string.
+bool glazelite::valid_utf8_text(const char* p, const char* e, size_t& line) noexcept {
+  return valid_utf8(p, e, line);
+}
+
 extern "C" SEXP glazelite_from_toml(SEXP txt, SEXP simplify_vector, SEXP simplify_data_frame,
                                     SEXP simplify_matrix, SEXP nested_data_frame) {
   return glazelite::guarded([&]() -> SEXP {

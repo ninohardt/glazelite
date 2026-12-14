@@ -79,6 +79,17 @@ SEXP read_generated_json(const std::string& json, bool simplify_vector, bool sim
 // read_json() reads a file. Throws a C++ exception that names the file when
 // it cannot be opened. Defined in glaze_reader.cpp.
 std::string read_file(SEXP path);
+
+// Whether the bytes are UTF-8 as RFC 3629 defines it. Sets `line` to the
+// line of the first offending byte. Defined in glaze_toml.cpp.
+bool valid_utf8_text(const char* p, const char* e, size_t& line) noexcept;
+
+// The text that the JSON writer gives for `x` with the options `opts` of
+// .writer_options(), for a writer of another format. With the option `toml`
+// the text is not JSON: see struct options in glaze_writer.cpp.
+// `row_column_replaced` reports what glazelite_to_json() turns into a
+// warning. Defined in glaze_writer.cpp.
+std::string write_generated_json(SEXP x, SEXP opts, bool& row_column_replaced);
 #endif
 
 }  // namespace glazelite

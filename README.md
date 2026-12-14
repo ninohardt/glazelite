@@ -310,7 +310,7 @@ The aim is that standard R objects can be written and read back unchanged,
 as far as each format allows, with the same rules as for JSON. The
 discussion is in [issue 1](https://github.com/ninohardt/glazelite/issues/1).
 
-The development version on the branch `extra-format` reads TOML:
+The development version on the branch `extra-format` reads and writes TOML:
 
 ```r
 fromTOML('
@@ -342,7 +342,48 @@ all 502 invalid documents and reads 214 of the 218 valid ones as expected;
 the other 4 contain the character U+0000, which R strings cannot hold, and
 are an error. Three more differences come from R's types: an integer outside
 R's integer range is a double, a time of day alone is a string, and a date
-with a time and no offset is read as UTC. Writing TOML is not there yet.
+with a time and no offset is read as UTC.
+
+`toTOML()` gives text and `writeTOML()` writes a file:
+
+```r
+config <- list(
+  title = "Example",
+  released = as.Date("2026-12-14"),
+  server = list(host = "localhost", ports = c(8001L, 8002L)),
+  user = data.frame(name = c("Ann", "Bob"), admin = c(TRUE, FALSE))
+)
+toTOML(config)
+#> title = "Example"
+#> released = 2026-12-14
+#>
+#> [server]
+#> host = "localhost"
+#> ports = [8001, 8002]
+#>
+#> [[user]]
+#> name = "Ann"
+#> admin = true
+#>
+#> [[user]]
+#> name = "Bob"
+#> admin = false
+
+identical(fromTOML(toTOML(config)), config)
+#> [1] TRUE
+```
+
+An object means for TOML what it means for `toJSON()`: a named list is a
+table, a data frame an array of tables, a matrix an array of arrays. The
+members of a list keep their order. TOML has no place for a plain value
+after a section, so a table that a plain value follows is written with
+dotted keys (`server.host = "localhost"`) and not as a section. TOML has no
+missing value either: a missing cell of a data frame is left out of its row
+and read back as missing, and `NA` or `NULL` anywhere else is an error.
+Each of the 214 valid documents of the toml-test suite that `fromTOML()`
+reads is written and read back unchanged when it is read as a list
+(`simplifyVector = FALSE`). With the default arguments 213 are: in one, a
+list of single values is written like a vector and comes back as a vector.
 
 ## Credits
 

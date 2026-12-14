@@ -1,5 +1,15 @@
 # glazelite (development version)
 
+* New: `toTOML()` writes an R object as TOML text and `writeTOML()` writes it
+  to a file. A named list is a table, a data frame an array of tables, and
+  the other rules are those of `toJSON()`. `Date` and `POSIXct` are written
+  as TOML dates and times, `Inf` and `NaN` as `inf` and `nan`. The members
+  of a list keep their order: a table is written as a section (`[name]`)
+  where no plain value follows it, and with dotted keys where one does. A
+  list of vectors, matrices, data frames and dates is read back by
+  `fromTOML()` as it was. `NA` and `NULL` are left out of the row of a data
+  frame and are an error anywhere else, because TOML has no missing value. Unlike in
+  `toJSON()`, `auto_unbox` is `TRUE` by default.
 * New: `fromTOML()` reads TOML text and `readTOML()` reads a TOML file. A
   document gives the R object that `fromJSON()` gives for the same data, with
   the same arguments. Dates become `Date`, dates with a time become `POSIXct`
@@ -7,7 +17,7 @@
   1.1. It is tested against the public `toml-test` suite, which
   `tools/toml-test.R` runs by hand: all invalid documents are rejected, and
   all valid ones are read as expected except those with the character
-  U+0000, which R strings cannot hold. Writing TOML is not there yet.
+  U+0000, which R strings cannot hold.
 * On Windows, `read_json()`, `fromJSON()` with a file path and `stream_in()`
   with a file path can read files of 2 GiB and more. 0.2.0 stopped there with
   the error "cannot read JSON file", because it asked for the whole file in

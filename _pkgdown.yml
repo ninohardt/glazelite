@@ -43,10 +43,11 @@ reference:
     contents:
       - stream_out
       - stream_in
-  - title: Read TOML
-    desc: TOML text and files, with the rules of fromJSON().
+  - title: Read and write TOML
+    desc: TOML text and files, with the rules of fromJSON() and toJSON().
     contents:
       - fromTOML
+      - toTOML
   - title: Reformat and check JSON text
     contents:
       - prettify
