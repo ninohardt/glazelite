@@ -503,12 +503,13 @@ class direct_parser {
   // directly, without creating an R string per line. Lines end with LF, CR LF
   // or a lone CR, which is how readLines() splits them. Every record is
   // NUL-terminated, which the number parser relies on. A UTF-8 byte-order
-  // mark at the start of the file is skipped.
-  SEXP parse_ndjson_buffer(std::string& content) {
+  // mark at the start of the file is skipped; `at_file_start` is false for
+  // the later pages of a file that is read page by page.
+  SEXP parse_ndjson_buffer(std::string& content, bool at_file_start = true) {
     std::vector<line_rec> recs;
     char* p = content.data();
     char* const end = p + content.size();
-    if (end - p >= 3 && std::memcmp(p, "\xEF\xBB\xBF", 3) == 0) p += 3;
+    if (at_file_start && end - p >= 3 && std::memcmp(p, "\xEF\xBB\xBF", 3) == 0) p += 3;
     // Adds the line [first, last). `*last` is a line end or the terminator
     // of the buffer, so it can be overwritten with NUL.
     auto add_line = [&recs](char* first, char* last) {
@@ -532,8 +533,15 @@ class direct_parser {
       add_line(start, segment_end);
       p = nl ? (nl + 1) : end;
     }
+    records_seen_ = recs.size();
     return parse_ndjson_records(recs);
   }
+
+  // Records that came before the ones being parsed, for error messages when
+  // a file is read page by page.
+  void set_record_base(size_t n) { record_base_ = n; }
+  // Number of records in the buffer that parse_ndjson_buffer() last split.
+  size_t records_seen() const { return records_seen_; }
 
   SEXP parse_ndjson_records(const std::vector<line_rec>& recs) {
     if (recs.empty()) return R_NilValue;
@@ -591,7 +599,7 @@ class direct_parser {
         if (std::strstr(e.what(), "\\u0000") || std::strstr(e.what(), "too deep") ||
             std::strstr(e.what(), "too long"))
           throw;
-        throw std::runtime_error("invalid JSON in record " + std::to_string(i + 1));
+        throw std::runtime_error("invalid JSON in record " + std::to_string(record_base_ + i + 1));
       }
       tick();
     }
@@ -611,6 +619,8 @@ class direct_parser {
   const char* it_ = nullptr;
   const char* end_ = nullptr;
   size_t ticks_ = 0;
+  size_t record_base_ = 0;
+  size_t records_seen_ = 0;
   std::string str_buf_;
   raw_vec<int> tmp_ints_;
   raw_vec<double> tmp_reals_;
@@ -3006,6 +3016,124 @@ SEXP json_string(const std::string& s) {
   return Rf_ScalarString(Rf_mkCharLenCE(s.data(), static_cast<int>(s.size()), CE_UTF8));
 }
 
+// A plain NDJSON file that stream_in() reads page by page for a handler. The
+// file is read in binary pieces and split into lines here, so that R creates
+// no string per line and does not convert the text, and only the current
+// page is held in memory.
+class ndjson_pager {
+ public:
+  ndjson_pager(const char* name, size_t piece)
+      : file_(name, std::ios::binary), piece_(piece) {}
+
+  bool is_open() const { return file_.is_open(); }
+
+  // Whether the file starts like a compressed one. Call before next().
+  bool compressed() {
+    while (buf_.size() < 6 && !eof_) fill();
+    return looks_compressed(buf_.data(), std::min<size_t>(buf_.size(), 6));
+  }
+
+  // Moves the next `n` lines, with their line ends, into `page`. A line ends
+  // with LF, CR LF or a lone CR, as in parse_ndjson_buffer(); the last line
+  // of the file needs no line end. Returns false when no line is left. A
+  // UTF-8 byte-order mark at the start of the file is skipped.
+  bool next(size_t n, std::string& page) {
+    if (start_) {
+      while (buf_.size() < 3 && !eof_) fill();
+      if (buf_.size() >= 3 && std::memcmp(buf_.data(), "\xEF\xBB\xBF", 3) == 0) pos_ = 3;
+      start_ = false;
+    }
+    size_t lines = 0;
+    // An offset and not a pointer, because fill() moves the buffer. Bytes
+    // before it have been searched for line ends.
+    size_t scan = pos_;
+    for (;;) {
+      bool need_more = false;
+      while (lines < n && scan < buf_.size()) {
+        const char* const base = buf_.data();
+        const size_t size = buf_.size();
+        const char* const nl =
+            static_cast<const char*>(std::memchr(base + scan, '\n', size - scan));
+        const char* const segment_end = nl ? nl : base + size;
+        const char* const cr = static_cast<const char*>(
+            std::memchr(base + scan, '\r', static_cast<size_t>(segment_end - (base + scan))));
+        if (cr) {
+          const size_t at = static_cast<size_t>(cr - base);
+          if (at + 1 == size && !eof_) {
+            // The LF of a CR LF may be the first byte of the next piece.
+            scan = at;
+            need_more = true;
+            break;
+          }
+          scan = at + ((at + 1 < size && base[at + 1] == '\n') ? 2 : 1);
+        } else if (nl) {
+          scan = static_cast<size_t>(nl - base) + 1;
+        } else {
+          scan = size;  // the line continues in the next piece, or ends the file
+          break;
+        }
+        ++lines;
+      }
+      if (lines == n || (eof_ && !need_more)) break;
+      scan -= fill();
+    }
+    if (scan == pos_) return false;
+    page.assign(buf_, pos_, scan - pos_);
+    pos_ = scan;
+    return true;
+  }
+
+  // Records delivered so far, for the record numbers in error messages.
+  size_t records = 0;
+
+ private:
+  // Drops the bytes that were handed out and reads the next piece of the file
+  // behind the unread ones. Returns how far the unread bytes moved.
+  size_t fill() {
+    const size_t moved = pos_;
+    if (moved) {
+      buf_.erase(0, moved);
+      pos_ = 0;
+    }
+    if (!eof_) {
+      const size_t old = buf_.size();
+      buf_.resize(old + piece_);
+      file_.read(buf_.data() + old, static_cast<std::streamsize>(piece_));
+      const size_t got = static_cast<size_t>(file_.gcount());
+      buf_.resize(old + got);
+      if (got < piece_) {
+        if (file_.bad()) throw std::runtime_error("cannot read NDJSON file");
+        eof_ = true;
+      }
+    }
+    return moved;
+  }
+
+  std::ifstream file_;
+  size_t piece_;
+  std::string buf_;   // the unread bytes are [pos_, buf_.size())
+  size_t pos_ = 0;
+  bool eof_ = false;  // the whole file is in buf_ or was handed out
+  bool start_ = true;
+};
+
+const char* const kPagerTag = "glazelite_ndjson_pager";
+
+void ndjson_pager_finalizer(SEXP ptr) {
+  delete static_cast<ndjson_pager*>(R_ExternalPtrAddr(ptr));
+  R_ClearExternalPtr(ptr);
+}
+
+bool is_pager(SEXP ptr) {
+  return TYPEOF(ptr) == EXTPTRSXP && R_ExternalPtrTag(ptr) == Rf_install(kPagerTag);
+}
+
+int positive_int(SEXP x, const char* name) {
+  if (TYPEOF(x) != INTSXP || XLENGTH(x) != 1 || INTEGER(x)[0] < 1)
+    throw std::runtime_error(std::string(name) + " must be a positive integer");
+  return INTEGER(x)[0];
+}
+
 }  // namespace
 
 extern "C" SEXP glazelite_from_json(SEXP txt, SEXP simplify_vector,
@@ -3074,6 +3202,69 @@ extern "C" SEXP glazelite_read_ndjson(SEXP path, SEXP simplify_vector,
     direct_parser parser(sv, sdf, sm, ndf);
     return parser.parse_ndjson_buffer(content);
   });
+}
+
+// Opens a file for stream_in() with a handler. Returns an external pointer,
+// or NULL for a compressed file, which is read through an R connection.
+// `piece` is the number of bytes read from the file at a time.
+extern "C" SEXP glazelite_ndjson_open(SEXP path, SEXP piece) {
+  return glazelite::guarded([&]() -> SEXP {
+    if (TYPEOF(path) != STRSXP || XLENGTH(path) != 1 || STRING_ELT(path, 0) == NA_STRING)
+      throw std::runtime_error("path must be one string");
+    const size_t piece_size = static_cast<size_t>(positive_int(piece, "piece"));
+    const char* name = Rf_translateChar(STRING_ELT(path, 0));
+    // The pointer exists before the reader, so that R releases the reader
+    // whatever happens afterwards.
+    SEXP ptr = PROTECT(R_MakeExternalPtr(nullptr, Rf_install(kPagerTag), R_NilValue));
+    R_RegisterCFinalizerEx(ptr, ndjson_pager_finalizer, TRUE);
+    auto pager = std::make_unique<ndjson_pager>(name, piece_size);
+    if (!pager->is_open())
+      throw std::runtime_error(std::string("cannot open file '") + name + "'");
+    const bool compressed = pager->compressed();
+    if (!compressed) R_SetExternalPtrAddr(ptr, pager.release());
+    UNPROTECT(1);
+    return compressed ? R_NilValue : ptr;
+  });
+}
+
+// Reads and parses the next page of at most `pagesize` lines. Returns a list
+// of length one that holds the page, which is NULL when all its lines were
+// blank, or NULL at the end of the file.
+extern "C" SEXP glazelite_ndjson_page(SEXP ptr, SEXP pagesize, SEXP simplify_vector,
+                                      SEXP simplify_data_frame, SEXP simplify_matrix,
+                                      SEXP nested_data_frame) {
+  return glazelite::guarded([&]() -> SEXP {
+    if (!is_pager(ptr)) throw std::runtime_error("not an NDJSON file reader");
+    auto* pager = static_cast<ndjson_pager*>(R_ExternalPtrAddr(ptr));
+    if (pager == nullptr) throw std::runtime_error("the NDJSON file is closed");
+    const size_t n = static_cast<size_t>(positive_int(pagesize, "pagesize"));
+    const bool sv = flag(simplify_vector, "simplifyVector");
+    const bool sdf = flag(simplify_data_frame, "simplifyDataFrame");
+    const bool sm = flag(simplify_matrix, "simplifyMatrix");
+    const bool ndf = flag(nested_data_frame, "nestedDataFrame");
+    std::string page;
+    if (!pager->next(n, page)) return R_NilValue;
+    SEXP records = R_NilValue;
+    {
+      // The parser releases what it protects when it goes out of scope, so
+      // the page is protected only afterwards.
+      direct_parser parser(sv, sdf, sm, ndf);
+      parser.set_record_base(pager->records);
+      records = parser.parse_ndjson_buffer(page, false);
+      pager->records += parser.records_seen();
+    }
+    PROTECT(records);
+    SEXP out = PROTECT(Rf_allocVector(VECSXP, 1));
+    SET_VECTOR_ELT(out, 0, records);
+    UNPROTECT(2);
+    return out;
+  });
+}
+
+// Closes the file at once, without waiting for the garbage collector.
+extern "C" SEXP glazelite_ndjson_close(SEXP ptr) {
+  if (is_pager(ptr)) ndjson_pager_finalizer(ptr);
+  return R_NilValue;
 }
 
 extern "C" SEXP glazelite_validate(SEXP txt) {

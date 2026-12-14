@@ -427,6 +427,159 @@ local({
         "late numeric column promotion")
 })
 
+## ---- stream_in() with a handler: pages read from the file in C++ ------------
+# A file path with a handler is read page by page in C++. Whatever the page
+# size, and wherever the pieces that are read from the file end, the pages
+# must hold what stream_in(path) returns for the whole file, and input that
+# is an error there must be the same error here.
+local({
+  dir <- tempfile("glazelite_pages_")
+  dir.create(dir)
+  on.exit(unlink(dir, recursive = TRUE), add = TRUE)
+  path <- file.path(dir, "pages.ndjson")
+  # The pages of `path`, or the error message. `piece` bytes are read from
+  # the file at a time.
+  pages <- function(pagesize, piece = 1048576L, simplify = FALSE) {
+    got <- list()
+    tryCatch({
+      glazelite:::.stream_pages(path, function(page) got[[length(got) + 1L]] <<- page,
+                                as.integer(pagesize), simplify, simplify, simplify, TRUE,
+                                piece = as.integer(piece))
+      got
+    }, error = conditionMessage)
+  }
+  whole <- function() {
+    all <- tryCatch(stream_in(path, simplifyVector = FALSE), error = conditionMessage)
+    if (is.data.frame(all)) list() else all
+  }
+  bom <- as.raw(c(0xef, 0xbb, 0xbf))
+  wide <- as.raw(c(0xc3, 0xa9, 0xe6, 0x97, 0xa5, 0xf0, 0x9f, 0x98, 0x80))  # 2, 3 and 4 bytes
+  many <- paste0(sprintf('{"id":%d,"s":"%s"}', 1:40, strrep("x", (1:40 * 7L) %% 23L)),
+                 c("\n", "\r\n", "\r"), collapse = "")
+  inputs <- list(
+    "three records" = charToRaw('{"a":1}\n{"a":2}\n{"a":3}\n'),
+    "CR line ends" = charToRaw('1\r2\r3\r'),
+    "CR LF and blank lines" = charToRaw('1\r\n\r\n2\r\n   \r\n3\r\n4'),
+    "mixed line ends" = charToRaw("1\n2\r\n3\r4\n\r5\r\r\n6"),
+    "leading blank lines" = charToRaw('\r\n\r\n\r\n[1,2]\r\n'),
+    "escaped line ends in strings" = charToRaw('"a\\r\\nb"\r\n"c"\r'),
+    "byte-order mark" = c(bom, charToRaw('{"s":"a"}\r\n{"s":"b"}')),
+    "byte-order mark and a blank line" = c(bom, charToRaw('\n')),
+    "byte-order mark only" = bom,
+    "multi-byte characters" = c(charToRaw('{"s":"'), wide, charToRaw('"}\r\n["'), wide, wide, charToRaw('"]\n')),
+    "one byte" = charToRaw('7'),
+    "empty file" = raw(0),
+    "blank lines only" = charToRaw('\n\n \n'),
+    "one CR" = charToRaw('\r'),
+    "CR, CR LF, CR" = charToRaw('\r\r\n\r'),
+    "forty records, every line end" = charToRaw(many),
+    "no final line end" = charToRaw('{"a":1}\n{"a":2}'),
+    # Errors: the message, with the number of the record in the file.
+    "invalid third record" = charToRaw('{"a":1}\n{"a":2}\n{"a":\n{"a":4}\n'),
+    "invalid last record" = charToRaw('1\n2\n3\n4\n5\n[\n'),
+    "invalid UTF-8" = c(charToRaw('1\n2\n{"s":"a'), as.raw(0xff), charToRaw('"}\n')),
+    "Latin-1 text" = c(charToRaw('{"s":"caf'), as.raw(0xe9), charToRaw('"}\n')),
+    "byte-order mark on the second line" = c(charToRaw('1\n'), bom, charToRaw('2\n')),
+    "embedded NUL" = as.raw(c(49, 10, 50, 0, 51, 10, 52, 10)),
+    "Ctrl-Z between lines" = c(charToRaw('1\n'), as.raw(0x1a), charToRaw('\n2\n'))
+  )
+  for (name in names(inputs)) {
+    writeBin(inputs[[name]], path)
+    expected <- whole()
+    for (pagesize in c(1L, 2L, 3L, 7L, 1000L)) for (piece in c(1048576L, 1L, 2L, 3L, 5L, 64L)) {
+      got <- pages(pagesize, piece)
+      label <- sprintf("stream_in() pages, %s, pagesize %d, piece %d", name, pagesize, piece)
+      # Where a page ends must not depend on where a piece ends.
+      if (piece == 1048576L) in_one_piece <- got
+      check(identical(got, in_one_piece), paste(label, "(pages differ from those read in one piece)"))
+      if (is.character(expected)) {
+        check(identical(got, expected), paste(label, "(expected the error of the whole file)"))
+      } else {
+        check(is.list(got) && identical(unlist(got, recursive = FALSE), if (length(expected)) expected),
+              label)
+        check(is.list(got) && all(lengths(got) <= pagesize) && all(lengths(got) > 0L),
+              paste(label, "(page sizes)"))
+      }
+    }
+  }
+  writeBin(inputs[["invalid third record"]], path)
+  later <- pages(2L)
+  check(is.character(later) && grepl("record 3", later, fixed = TRUE),
+        "an error on a later page does not number the record within the file")
+
+  # The public interface, with the piece size that is really used: a file of
+  # several pieces, simplified pages, and a page size that divides nothing.
+  records <- data.frame(id = 1:30000, x = (1:30000) / 7,
+                        s = sprintf("row %d %s", 1:30000, strrep("y", (1:30000) %% 90L)))
+  stream_out(records, path)
+  check(file.size(path) > 2 * 1048576, "the test file is too small to span several pieces")
+  got <- list()
+  value <- withVisible(stream_in(path, handler = function(page) got[[length(got) + 1L]] <<- page,
+                                 pagesize = 999L))
+  check(is.null(value$value) && !value$visible, "stream_in() with a handler does not return NULL invisibly")
+  check(all(vapply(got, nrow, 1L) == c(rep(999L, 30L), 30L)), "pages of a large file have the wrong sizes")
+  bound <- do.call(rbind, got)
+  check(identical(bound$id, records$id) && identical(bound$x, records$x) && identical(bound$s, records$s),
+        "pages of a large file do not hold the values that were written")
+  check(identical(stream_in(path), records), "stream_in(path) of the large file differs from what was written")
+
+  # The file is released when the handler stops, and a missing file is named.
+  failed <- fails(stream_in(path, handler = function(page) stop("handler stops")))
+  check(failed && file.remove(path) && !file.exists(path), "the file stays open after an error in the handler")
+  message_of <- function(expr) tryCatch({ expr; "" }, error = conditionMessage)
+  check(grepl("pages.ndjson", message_of(stream_in(path, handler = identity)), fixed = TRUE),
+        "error for a missing file with a handler does not name the file")
+  check(grepl("handler", message_of(stream_in(path, handler = 1)), fixed = TRUE), "a handler that is no function is not rejected")
+
+  # A compressed file with a handler goes through an R connection; the text
+  # is taken as UTF-8 there as well.
+  text <- c(bom, charToRaw('{"s":"'), wide, charToRaw('"}\n{"s":"b"}\n{"s":"c"}\n'))
+  zipped <- file.path(dir, "pages.ndjson.gz")
+  con <- gzfile(zipped, "wb")
+  writeBin(text, con)
+  close(con)
+  writeBin(text, path)
+  plain <- list()
+  stream_in(path, handler = function(page) plain[[length(plain) + 1L]] <<- page, pagesize = 2L)
+  packed <- list()
+  stream_in(zipped, handler = function(page) packed[[length(packed) + 1L]] <<- page, pagesize = 2L)
+  check(length(plain) == 2L && identical(plain, packed), "pages of a compressed file differ from those of the plain file")
+  check(identical(Encoding(plain[[1L]]$s[1L]), "UTF-8") && identical(charToRaw(plain[[1L]]$s[1L]), wide),
+        "multi-byte text in a page is not UTF-8")
+
+  # `encoding`: a file that is not UTF-8 is converted while it is read.
+  for (bad in list(NA_character_, c("UTF-8", "latin1"), 1, "", NULL)) {
+    check(fails(stream_in(path, encoding = bad)), "an invalid encoding argument is accepted")
+  }
+  for (same in c("UTF-8", "utf-8", "UTF8", "UTF-8-BOM")) {
+    check(identical(stream_in(path, encoding = same), stream_in(path)), paste("encoding", same, "is not read as UTF-8"))
+  }
+  check(fails(stream_in(file(path), encoding = "latin1")), "encoding is accepted together with a connection")
+  check(identical(stream_in(file(path), encoding = "UTF-8"), stream_in(path)), "encoding UTF-8 is rejected for a connection")
+  check(grepl("no-such-encoding", message_of(stream_in(path, encoding = "no-such-encoding")), fixed = TRUE),
+        "error for an unknown encoding does not name it")
+  check(grepl("missing.ndjson", message_of(stream_in(file.path(dir, "missing.ndjson"), encoding = "latin1")), fixed = TRUE),
+        "error for a missing file with an encoding does not name the file")
+  # The converted text passes through the native encoding, so the rest needs
+  # a session that can represent it.
+  if (isTRUE(l10n_info()[["UTF-8"]])) {
+    expected <- data.frame(s = c("café", "x", "y"))
+    writeBin(c(charToRaw('{"s":"caf'), as.raw(0xe9), charToRaw('"}\n{"s":"x"}\n{"s":"y"}\n')), path)
+    check(fails(stream_in(path)), "Latin-1 text is accepted as UTF-8")
+    check(identical(stream_in(path, encoding = "latin1"), expected), "encoding = \"latin1\" without a handler")
+    got <- list()
+    stream_in(path, handler = function(page) got[[length(got) + 1L]] <<- page, pagesize = 2L, encoding = "latin1")
+    check(length(got) == 2L && identical(do.call(rbind, got), expected), "encoding = \"latin1\" with a handler")
+    check(identical(stream_in(file(path, encoding = "latin1")), expected), "a connection that declares Latin-1")
+    # What 0.2.0 did for a path, conversion from UTF-8 by R, is still there
+    # for a connection that asks for it.
+    writeBin(text, path)
+    converted <- list()
+    stream_in(file(path, encoding = "UTF-8"), handler = function(page) converted[[length(converted) + 1L]] <<- page, pagesize = 2L)
+    check(identical(converted, plain), "a connection that declares UTF-8 gives different pages")
+  }
+})
+
 ## ---- deep nesting ----------------------------------------------------------
 for (depth in c(50, 250, 300, 900)) {
   deep <- paste0(strrep("[", depth), strrep("]", depth))
@@ -544,6 +697,26 @@ if (nzchar(Sys.getenv("GLAZELITE_TEST_GCTORTURE"))) {
                                           strrep("V", 70), i, strrep("W", 70), i,
                                           ifelse(i %% 2 == 0, "[]", sprintf('["%s%d"]', strrep("X", 70), i))), collapse = ","), "]")),
         "gctorture: records with list columns and nested data frames")
+  # Pages that stream_in() reads from a file for a handler.
+  local({
+    path <- tempfile(fileext = ".ndjson")
+    on.exit(unlink(path), add = TRUE)
+    writeLines(sprintf('{"%s":"%s","n":[%d,{"k":"%s"}],"d":{"e":%d.5}}', strrep("P", 70), paste0(strrep("Q", 75), 1:9),
+                       1:9, paste0(strrep("R", 72), 1:9), 1:9), path)
+    collect <- function(...) {
+      got <- list()
+      stream_in(path, handler = function(page) got[[length(got) + 1L]] <<- page, pagesize = 2L, ...)
+      got
+    }
+    for (simplify in c(TRUE, FALSE)) {
+      invisible(gctorture2(step = 1L))
+      got <- try(collect(simplifyVector = simplify), silent = TRUE)
+      invisible(gctorture2(step = 0L))
+      junk <- lapply(1:3000, function(i) paste0(strrep(sample(letters, 1), sample(1:120, 1)), i))
+      check(length(got) == 5L && identical(got, collect(simplifyVector = simplify)),
+            paste("gctorture: pages read from a file, simplifyVector =", simplify))
+    }
+  })
   # Results that are kept because an enclosing array is read a second time.
   for (shape in names(shapes)) {
     level <- sub('"a"', sprintf('"%s"', strrep(toupper(shape), 70)), shapes[[shape]][1], fixed = TRUE)

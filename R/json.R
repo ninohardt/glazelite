@@ -507,6 +507,13 @@ read_json <- function(path, simplifyVector = FALSE,
 #' process the input page by page without collecting all of it in memory.
 #' Records are simplified as the elements of one JSON array would be by
 #' [fromJSON()]; with a `handler`, each page is simplified on its own.
+#'
+#' JSON text is UTF-8, and a file path is read as UTF-8 without converting
+#' it. For a file in another encoding, name the encoding in `encoding`; R then
+#' converts the text while reading, which is several times slower. That
+#' conversion passes through the encoding of the R session. In a session
+#' that is not UTF-8, a character that the session's encoding lacks is
+#' therefore an error.
 #' @param con An input path or an R connection. A path may name a file
 #'   compressed with gzip, bzip2 or xz, which is decompressed while reading. A
 #'   connection that is not yet open is opened for reading and closed again
@@ -516,6 +523,10 @@ read_json <- function(path, simplifyVector = FALSE,
 #' @param pagesize Positive whole number of lines read per page when a
 #'   `handler` is given, up to `.Machine$integer.max`.
 #' @param verbose Accepted for compatibility with jsonlite and ignored.
+#' @param encoding The encoding of the file when `con` is a path: `"UTF-8"`
+#'   (the default) or a name that [iconv()] knows, such as `"latin1"` or
+#'   `"UTF-16LE"`. For a connection, give the encoding when the connection is
+#'   created, as in `file(path, encoding = "latin1")`.
 #' @inheritParams fromJSON
 #' @return Without a `handler`, the collected records: a data frame when all
 #'   records are objects that can form one (see [fromJSON()]) and
@@ -539,22 +550,50 @@ stream_in <- function(con, handler = NULL, pagesize = 500L, verbose = FALSE,
                       simplifyVector = TRUE,
                       simplifyDataFrame = simplifyVector,
                       simplifyMatrix = simplifyVector,
-                      nestedDataFrame = TRUE) {
+                      nestedDataFrame = TRUE, encoding = "UTF-8") {
   .require_backend()
   pagesize <- .check_pagesize(pagesize)
+  if (!is.null(handler) && !is.function(handler)) {
+    stop("handler must be a function or NULL", call. = FALSE)
+  }
+  utf8 <- .is_utf8(encoding)
+  # Whether the lines that readLines() returns are UTF-8 as they are.
+  mark <- FALSE
   if (is.character(con)) {
     path <- .check_path(con)
-    if (is.null(handler)) {
-      records <- .Call(glazelite_read_ndjson, path, simplifyVector,
-                       simplifyDataFrame, simplifyMatrix, nestedDataFrame)
-      if (!inherits(records, "glazelite_compressed_file")) {
-        return(if (is.null(records)) data.frame() else records)
+    if (utf8) {
+      if (is.null(handler)) {
+        records <- .Call(glazelite_read_ndjson, path, simplifyVector,
+                         simplifyDataFrame, simplifyMatrix, nestedDataFrame)
+        if (!inherits(records, "glazelite_compressed_file")) {
+          return(if (is.null(records)) data.frame() else records)
+        }
+      } else if (.stream_pages(path, handler, pagesize, simplifyVector,
+                               simplifyDataFrame, simplifyMatrix,
+                               nestedDataFrame)) {
+        return(invisible(NULL))
       }
-      # A compressed file: read it through a connection, which decompresses.
+      # A compressed file: R decompresses it, and does not convert the text.
+      con <- file(path, open = "rt")
+      mark <- TRUE
+    } else {
+      if (!file.exists(path)) stop("cannot open file '", path, "'", call. = FALSE)
+      con <- file(path, encoding = encoding)
+      # file(open = "rt") would report an unknown encoding as "invalid
+      # connection" only. R may already have destroyed the connection.
+      tryCatch(open(con, "rt"), error = function(e) {
+        try(close(con), silent = TRUE)
+        stop("cannot read the file with encoding \"", encoding, "\": ",
+             conditionMessage(e), call. = FALSE)
+      })
     }
-    con <- file(path, open = "rt", encoding = "UTF-8")
     on.exit(close(con), add = TRUE)
   } else if (inherits(con, "connection")) {
+    if (!utf8) {
+      stop("encoding applies to a file path; for a connection, give the ",
+           "encoding when creating it, as in file(path, encoding = \"latin1\")",
+           call. = FALSE)
+    }
     if (!isOpen(con)) {
       # readLines() would otherwise reopen the connection for every page.
       open(con, "rt")
@@ -565,13 +604,13 @@ stream_in <- function(con, handler = NULL, pagesize = 500L, verbose = FALSE,
   }
   if (is.null(handler)) {
     # Simplification needs all records at once, so parse them together.
-    records <- .Call(glazelite_from_ndjson, .read_ndjson_lines(con),
+    records <- .Call(glazelite_from_ndjson, .read_ndjson_lines(con, mark = mark),
                      simplifyVector, simplifyDataFrame, simplifyMatrix,
                      nestedDataFrame)
     return(if (is.null(records)) data.frame() else records)
   }
   repeat {
-    lines <- .read_ndjson_lines(con, pagesize)
+    lines <- .read_ndjson_lines(con, pagesize, mark)
     if (!length(lines)) break
     page <- .Call(glazelite_from_ndjson, lines, simplifyVector,
                   simplifyDataFrame, simplifyMatrix, nestedDataFrame)
@@ -582,12 +621,44 @@ stream_in <- function(con, handler = NULL, pagesize = 500L, verbose = FALSE,
 
 # readLines() truncates lines at embedded NULs. Allow only its harmless
 # missing-final-newline warning, using the same translated message as R.
-.read_ndjson_lines <- function(con, n = -1L) {
-  withCallingHandlers(readLines(con, n = n, warn = TRUE), warning = function(w) {
+# `mark`: the lines are UTF-8 and are marked as such instead of being taken
+# for text in the native encoding.
+.read_ndjson_lines <- function(con, n = -1L, mark = FALSE) {
+  encoding <- if (mark) "UTF-8" else "unknown"
+  withCallingHandlers(readLines(con, n = n, warn = TRUE, encoding = encoding), warning = function(w) {
     incomplete <- gettext("incomplete final line found on '%s'", domain = "R")
     if (identical(conditionMessage(w), sprintf(incomplete, summary(con)$description))) {
       invokeRestart("muffleWarning")
     }
     stop("cannot read NDJSON input (", conditionMessage(w), ")", call. = FALSE)
   })
+}
+
+# Reads a plain file page by page in C++ and calls `handler` for each page
+# that holds a record. Returns FALSE, having done nothing, for a compressed
+# file. `piece` is the number of bytes read from the file at a time; only the
+# tests set it, to move the piece boundaries.
+.stream_pages <- function(path, handler, pagesize, simplifyVector,
+                          simplifyDataFrame, simplifyMatrix, nestedDataFrame,
+                          piece = 1048576L) {
+  reader <- .Call(glazelite_ndjson_open, path, piece)
+  if (is.null(reader)) return(FALSE)
+  on.exit(.Call(glazelite_ndjson_close, reader), add = TRUE)
+  repeat {
+    page <- .Call(glazelite_ndjson_page, reader, pagesize, simplifyVector,
+                  simplifyDataFrame, simplifyMatrix, nestedDataFrame)
+    if (is.null(page)) break
+    if (!is.null(page[[1L]])) handler(page[[1L]])
+  }
+  TRUE
+}
+
+# Whether `encoding` names UTF-8, which needs no conversion.
+.is_utf8 <- function(encoding) {
+  if (!is.character(encoding) || length(encoding) != 1L || is.na(encoding) ||
+      !nzchar(encoding)) {
+    stop("encoding must be one string, such as \"UTF-8\" or \"latin1\"",
+         call. = FALSE)
+  }
+  toupper(encoding) %in% c("UTF-8", "UTF8", "UTF-8-BOM")
 }

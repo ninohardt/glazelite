@@ -255,7 +255,14 @@ glazelite does not cover all of jsonlite. What is missing or different:
 * `fromJSON()` reads a JSON string or a file path, but not a URL.
 * `serializeJSON()`, `rbind_pages()` and the base64 helpers are not provided.
 
-One argument has no counterpart in jsonlite. In a data frame, a field that
+Two arguments have no counterpart in jsonlite.
+
+`stream_in()` reads a file path as UTF-8, which is what JSON requires, and
+does not convert it. For a file in another encoding, name it, as in
+`stream_in(path, encoding = "latin1")`; R then converts the text while
+reading, which is several times slower.
+
+In a data frame, a field that
 holds objects becomes a data frame column with one column for every key, as
 in jsonlite. Where the keys are data, such as
 `{"id": 1, "score": {"ann": 3}}` in one record and
@@ -284,7 +291,9 @@ The final line may end without a newline.
 
 On Windows, glazelite 0.2.0 cannot read a file of 2 GiB or more and stops
 with "cannot read JSON file". The development version reads such files;
-writing them works in both.
+writing them works in both. In the development version `stream_in()` with a
+file path and a handler is also about 15 times faster than in 0.2.0, close
+to reading the file whole.
 
 Files above 2 GiB are too large for the package checks. They are tested by
 hand before a release:

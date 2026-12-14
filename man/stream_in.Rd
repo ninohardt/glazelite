@@ -12,7 +12,8 @@ stream_in(
   simplifyVector = TRUE,
   simplifyDataFrame = simplifyVector,
   simplifyMatrix = simplifyVector,
-  nestedDataFrame = TRUE
+  nestedDataFrame = TRUE,
+  encoding = "UTF-8"
 )
 }
 \arguments{
@@ -42,6 +43,11 @@ higher-dimensional arrays. Has no effect unless \code{simplifyVector} is also
 becomes a data frame column, as in jsonlite, or, if \code{FALSE}, a list
 column of named lists. Has no effect unless \code{simplifyDataFrame} is in
 effect. jsonlite has no such argument.}
+
+\item{encoding}{The encoding of the file when \code{con} is a path: \code{"UTF-8"}
+(the default) or a name that \code{\link[=iconv]{iconv()}} knows, such as \code{"latin1"} or
+\code{"UTF-16LE"}. For a connection, give the encoding when the connection is
+created, as in \code{file(path, encoding = "latin1")}.}
 }
 \value{
 Without a \code{handler}, the collected records: a data frame when all
@@ -54,6 +60,14 @@ Each non-empty line is parsed as one JSON record. Supply a \code{handler} to
 process the input page by page without collecting all of it in memory.
 Records are simplified as the elements of one JSON array would be by
 \code{\link[=fromJSON]{fromJSON()}}; with a \code{handler}, each page is simplified on its own.
+}
+\details{
+JSON text is UTF-8, and a file path is read as UTF-8 without converting
+it. For a file in another encoding, name the encoding in \code{encoding}; R then
+converts the text while reading, which is several times slower. That
+conversion passes through the encoding of the R session. In a session
+that is not UTF-8, a character that the session's encoding lacks is
+therefore an error.
 }
 \examples{
 \dontshow{if (glazelite_available()) withAutoprint(\{ # examplesIf}
