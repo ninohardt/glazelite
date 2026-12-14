@@ -3,11 +3,13 @@
 * New: `toTOML()` writes an R object as TOML text and `writeTOML()` writes it
   to a file. A named list is a table, a data frame an array of tables, and
   the other rules are those of `toJSON()`. `Date` and `POSIXct` are written
-  as TOML dates and times, `Inf` and `NaN` as `inf` and `nan`. The members
-  of a list keep their order: a table is written as a section (`[name]`)
-  where no plain value follows it, and with dotted keys where one does. A
-  list of vectors, matrices, data frames and dates is read back by
-  `fromTOML()` as it was. `NA` and `NULL` are left out of the row of a data
+  as TOML dates and times, `Inf` and `NaN` as `inf` and `nan`. With
+  `layout = "ordered"`, the default, the members of a list keep their
+  order: a table is written as a section (`[name]`) where no plain value
+  follows it, and with dotted keys where one does, and a list of vectors,
+  matrices, data frames and dates is read back by `fromTOML()` as it was.
+  With `layout = "sections"` every table is a section and the plain values
+  of each table are written before its sections. `NA` and `NULL` are left out of the row of a data
   frame and are an error anywhere else, because TOML has no missing value. Unlike in
   `toJSON()`, `auto_unbox` is `TRUE` by default.
 * New: `fromTOML()` reads TOML text and `readTOML()` reads a TOML file. A

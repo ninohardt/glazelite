@@ -374,10 +374,13 @@ identical(fromTOML(toTOML(config)), config)
 ```
 
 An object means for TOML what it means for `toJSON()`: a named list is a
-table, a data frame an array of tables, a matrix an array of arrays. The
-members of a list keep their order. TOML has no place for a plain value
-after a section, so a table that a plain value follows is written with
-dotted keys (`server.host = "localhost"`) and not as a section. TOML has no
+table, a data frame an array of tables, a matrix an array of arrays. TOML
+has no place for a plain value after a section, and the argument `layout`
+says what happens to a table that a plain value follows. With `"ordered"`,
+the default, the members of a list keep their order and such a table is
+written with dotted keys (`server.host = "localhost"`), so that the list
+is read back as it was. With `"sections"` every table is a section and the
+plain values of each table are written first. TOML has no
 missing value either: a missing cell of a data frame is left out of its row
 and read back as missing, and `NA` or `NULL` anywhere else is an error.
 Each of the 214 valid documents of the toml-test suite that `fromTOML()`

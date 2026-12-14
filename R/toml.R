@@ -113,25 +113,37 @@ readTOML <- function(path, simplifyVector = TRUE,
 #' and [fromTOML()] reads it back as missing. `NA` or `NULL` anywhere else
 #' is an error that names the member.
 #'
-#' The members of a list are written in their order, so that [fromTOML()]
-#' returns them in that order. A member that is a table, or an array of
-#' tables, is written as a section (`[name]` or `[[name]]`) where no plain
-#' value follows it in its list. TOML has no place for a plain value after a
-#' section, so a table that a plain value follows is written with dotted
-#' keys (`name.key = value`) and such an array of tables as an array of
-#' inline tables.
+#' A member of a list that is a table, or an array of tables, can be written
+#' as a section (`[name]` or `[[name]]`). TOML has no place for a plain
+#' value after a section, so a list in which a plain value follows a table
+#' cannot be written with sections in its order. `layout` says which of the
+#' two gives way:
 #'
-#' [fromTOML()] returns an object identical to `x` for lists of vectors,
-#' matrices, data frames, dates and times in UTC, with these exceptions,
-#' which are those of [toJSON()] and [fromJSON()]: a factor comes back as
-#' strings and a time in another time zone as the same instant in UTC; an
-#' unnamed list of single values of one type is written like a vector and
-#' comes back as that vector, and one of tables with single values as a data
-#' frame; the
-#' names of a vector and the class of [I()] are not kept; row names are
-#' written as the column `_row` and come back as that column; a data frame
-#' without rows and an empty vector come back as an empty list; a column that is missing in every row is gone, and a
-#' column that is missing in the first row moves behind the others.
+#' * `"ordered"`, the default, keeps the order of the members, so that
+#'   [fromTOML()] returns them in that order. A table is a section where no
+#'   plain value follows it in its list. A table that a plain value follows
+#'   is written with dotted keys (`name.key = value`), and such an array of
+#'   tables as an array of inline tables.
+#' * `"sections"` writes every table and every array of tables as a section.
+#'   In each table the plain values are written first and the sections after
+#'   them, each group in its order. [fromTOML()] returns the same values, the
+#'   plain ones before the tables.
+#'
+#' The two give the same text for a list whose plain values come before its
+#' tables, as in a file that was read with [fromTOML()] and had no dotted
+#' keys or inline tables.
+#'
+#' With `layout = "ordered"`, [fromTOML()] returns an object identical to
+#' `x` for lists of vectors, matrices, data frames, dates and times in UTC,
+#' with these exceptions, which are those of [toJSON()] and [fromJSON()]: a
+#' factor comes back as strings and a time in another time zone as the same
+#' instant in UTC; an unnamed list of single values of one type is written
+#' like a vector and comes back as that vector, and one of tables with
+#' single values as a data frame; the names of a vector and the class of
+#' [I()] are not kept; row names are written as the column `_row` and come
+#' back as that column; a data frame without rows and an empty vector come
+#' back as an empty list; a column that is missing in every row is gone, and
+#' a column that is missing in the first row moves behind the others.
 #'
 #' With `auto_unbox = TRUE`, the default, a vector of length one is written
 #' as a single value. This differs from [toJSON()], whose default writes it
@@ -146,6 +158,9 @@ readTOML <- function(path, simplifyVector = TRUE,
 #' @param digits The number of decimal places for doubles, as in [toJSON()].
 #'   `NA`, the default, writes the shortest text that reads back as the same
 #'   number.
+#' @param layout `"ordered"` to keep the order of the members of a list,
+#'   or `"sections"` to write every table as a section, with the plain
+#'   values of each table before its sections. See the details.
 #' @return `toTOML()` returns the TOML text as one string of class
 #'   `glazelite_toml`, which prints as the text. `writeTOML()` returns the
 #'   path, invisibly.
@@ -163,11 +178,12 @@ readTOML <- function(path, simplifyVector = TRUE,
 #'   identical(fromTOML(toml), config)
 #' }
 #' @export
-toTOML <- function(x, auto_unbox = TRUE, digits = NA) {
+toTOML <- function(x, auto_unbox = TRUE, digits = NA, layout = c("ordered", "sections")) {
   .require_backend()
+  layout <- match.arg(layout)
   # An empty vector and NULL would be written like an empty list.
   if (!is.list(x)) stop("the top level of a TOML document is a table: x must be a named list")
-  structure(.Call(glazelite_to_toml, x, .toml_options(auto_unbox, digits)),
+  structure(.Call(glazelite_to_toml, x, .toml_options(auto_unbox, digits), layout == "sections"),
             class = "glazelite_toml")
 }
 

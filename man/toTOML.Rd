@@ -5,7 +5,7 @@
 \alias{writeTOML}
 \title{Write TOML}
 \usage{
-toTOML(x, auto_unbox = TRUE, digits = NA)
+toTOML(x, auto_unbox = TRUE, digits = NA, layout = c("ordered", "sections"))
 
 writeTOML(x, path, ...)
 }
@@ -18,6 +18,10 @@ value and not as an array of one.}
 \item{digits}{The number of decimal places for doubles, as in \code{\link[=toJSON]{toJSON()}}.
 \code{NA}, the default, writes the shortest text that reads back as the same
 number.}
+
+\item{layout}{\code{"ordered"} to keep the order of the members of a list,
+or \code{"sections"} to write every table as a section, with the plain
+values of each table before its sections. See the details.}
 
 \item{path}{Destination file path. The text is first written to a
 temporary file in the directory of \code{path} and moved into place once it
@@ -60,25 +64,38 @@ in a list column, is left out of its row, as \code{\link[=toJSON]{toJSON()}} lea
 and \code{\link[=fromTOML]{fromTOML()}} reads it back as missing. \code{NA} or \code{NULL} anywhere else
 is an error that names the member.
 
-The members of a list are written in their order, so that \code{\link[=fromTOML]{fromTOML()}}
-returns them in that order. A member that is a table, or an array of
-tables, is written as a section (\verb{[name]} or \verb{[[name]]}) where no plain
-value follows it in its list. TOML has no place for a plain value after a
-section, so a table that a plain value follows is written with dotted
-keys (\code{name.key = value}) and such an array of tables as an array of
-inline tables.
+A member of a list that is a table, or an array of tables, can be written
+as a section (\verb{[name]} or \verb{[[name]]}). TOML has no place for a plain
+value after a section, so a list in which a plain value follows a table
+cannot be written with sections in its order. \code{layout} says which of the
+two gives way:
+\itemize{
+\item \code{"ordered"}, the default, keeps the order of the members, so that
+\code{\link[=fromTOML]{fromTOML()}} returns them in that order. A table is a section where no
+plain value follows it in its list. A table that a plain value follows
+is written with dotted keys (\code{name.key = value}), and such an array of
+tables as an array of inline tables.
+\item \code{"sections"} writes every table and every array of tables as a section.
+In each table the plain values are written first and the sections after
+them, each group in its order. \code{\link[=fromTOML]{fromTOML()}} returns the same values, the
+plain ones before the tables.
+}
 
-\code{\link[=fromTOML]{fromTOML()}} returns an object identical to \code{x} for lists of vectors,
-matrices, data frames, dates and times in UTC, with these exceptions,
-which are those of \code{\link[=toJSON]{toJSON()}} and \code{\link[=fromJSON]{fromJSON()}}: a factor comes back as
-strings and a time in another time zone as the same instant in UTC; an
-unnamed list of single values of one type is written like a vector and
-comes back as that vector, and one of tables with single values as a data
-frame; the
-names of a vector and the class of \code{\link[=I]{I()}} are not kept; row names are
-written as the column \verb{_row} and come back as that column; a data frame
-without rows and an empty vector come back as an empty list; a column that is missing in every row is gone, and a
-column that is missing in the first row moves behind the others.
+The two give the same text for a list whose plain values come before its
+tables, as in a file that was read with \code{\link[=fromTOML]{fromTOML()}} and had no dotted
+keys or inline tables.
+
+With \code{layout = "ordered"}, \code{\link[=fromTOML]{fromTOML()}} returns an object identical to
+\code{x} for lists of vectors, matrices, data frames, dates and times in UTC,
+with these exceptions, which are those of \code{\link[=toJSON]{toJSON()}} and \code{\link[=fromJSON]{fromJSON()}}: a
+factor comes back as strings and a time in another time zone as the same
+instant in UTC; an unnamed list of single values of one type is written
+like a vector and comes back as that vector, and one of tables with
+single values as a data frame; the names of a vector and the class of
+\code{\link[=I]{I()}} are not kept; row names are written as the column \verb{_row} and come
+back as that column; a data frame without rows and an empty vector come
+back as an empty list; a column that is missing in every row is gone, and
+a column that is missing in the first row moves behind the others.
 
 With \code{auto_unbox = TRUE}, the default, a vector of length one is written
 as a single value. This differs from \code{\link[=toJSON]{toJSON()}}, whose default writes it

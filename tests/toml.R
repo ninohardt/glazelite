@@ -271,6 +271,23 @@ check(identical(text(x), paste0(
 check(identical(fromTOML(toTOML(x)), x), "the list with dotted keys is not read back as it was")
 check(identical(names(fromTOML(toTOML(list(z = list(a = 1L), y = 1L, x = list(b = 2L), w = 2L)))), c("z", "y", "x", "w")),
       "the order of the members is not kept")
+# layout = "sections": the plain values of each table first, then its
+# sections; the same values come back, the plain ones before the tables.
+check(identical(text(x, layout = "sections"), paste0(
+  'last = 2\n\n[a]\nx = 1\n\n[a.deep]\ny = "z"\n\n[a.none]\n',
+  '\n[[rows]]\nid = 1\ns = "u"\n\n[[rows]]\nid = 2\ns = "v"\n',
+  '\n[tail]\nk = 1\n')), "layout = \"sections\"")
+check(identical(fromTOML(toTOML(x, layout = "sections")), x[c("last", "a", "rows", "tail")]), "layout = \"sections\" does not give the same values back")
+y <- list(n = 1L, s = "x", v = 1:3, t = list(k = 1L, u = list(w = TRUE)), d = data.frame(a = 1:2))
+check(identical(text(y, layout = "sections"), text(y)) && identical(text(y, layout = "ordered"), text(y)), "the two layouts differ for a list with its plain values first")
+nested <- data.frame(a = 1:2)
+nested$b <- data.frame(c = 3:4)
+nested$e <- 5:6
+check(identical(text(list(t = list(u = list(k = 1L), v = 2L), d = nested), layout = "sections"),
+                '[t]\nv = 2\n\n[t.u]\nk = 1\n\n[[d]]\na = 1\ne = 5\n\n[d.b]\nc = 3\n\n[[d]]\na = 2\ne = 6\n\n[d.b]\nc = 4\n'),
+      "layout = \"sections\" in nested tables and in the rows of a data frame")
+check(nzchar(message_of(toTOML(list(a = 1L), layout = "other"))) && nzchar(message_of(toTOML(list(a = 1L), layout = NA))), "an invalid layout is accepted")
+check(grepl("no missing value, and `t.v`", message_of(toTOML(list(t = list(v = NA), z = 1L), layout = "sections")), fixed = TRUE), "layout = \"sections\": the error for a missing value")
 # Sections inside the rows of an array of tables.
 x <- list(d = data.frame(id = 1:2))
 x$d$pos <- data.frame(x = c(1.5, 2.5), y = c("u", "v"))
@@ -389,6 +406,8 @@ check(identical(readTOML(path), x), "readTOML() of a written file")
 check(nzchar(message_of(writeTOML(list(a = NA), path))) && identical(readTOML(path), x), "a failed write changes the file")
 writeTOML(list(a = 1L), path, auto_unbox = FALSE)
 check(identical(readLines(path), "a = [1]"), "writeTOML() does not pass its arguments on")
+writeTOML(list(t = list(k = 1L), v = 2L), path, layout = "sections")
+check(identical(readLines(path), c("v = 2", "", "[t]", "k = 1")), "writeTOML() does not pass layout on")
 check(length(list.files(dirname(path), pattern = paste0("^\\.", basename(path)), all.files = TRUE)) == 0L, "a temporary file is left behind")
 unlink(path)
 check(nzchar(message_of(suppressWarnings(writeTOML(list(a = 1L), file.path(tempdir(), "no-such-folder", "x.toml"))))), "writing into a missing folder is no error")
@@ -424,12 +443,22 @@ r_value <- function(depth) {
   if (depth > 4L) return(r_scalar())
   switch(sample(c(1L, 1L, 1L, 2L, 3L, 3L), 1L), r_scalar(), r_table(depth), r_array(depth))
 }
+# Whether two lists hold the same members, in whatever order the named ones are.
+same_values <- function(x, y) {
+  if (!is.list(x) || !is.list(y)) return(identical(x, y))
+  if (length(x) != length(y) || is.null(names(x)) != is.null(names(y))) return(FALSE)
+  at <- if (is.null(names(x))) seq_along(x) else match(names(x), names(y))
+  !anyNA(at) && all(vapply(seq_along(x), function(i) same_values(x[[i]], y[[at[i]]]), NA))
+}
 for (i in 1:400) {
   x <- r_table(0L)
   toml <- tryCatch(toTOML(x), error = function(e) NULL)
   back <- if (is.null(toml)) NULL else tryCatch(fromTOML(toml, simplifyVector = FALSE), error = function(e) NULL)
   check(identical(back, x), "a random list is not read back as it was written")
   check(is.null(toml) || is.list(tryCatch(fromTOML(toml), error = function(e) NULL)), "the text of a random list is not read with the default arguments")
+  # layout = "sections": the same list but for the order of the members.
+  back <- tryCatch(fromTOML(toTOML(x, layout = "sections"), simplifyVector = FALSE), error = function(e) NULL)
+  check(!is.null(back) && same_values(x, back), "a random list written with layout = \"sections\" does not come back with the same values")
 }
 
 ## ---- optional: under gctorture ---------------------------------------------------

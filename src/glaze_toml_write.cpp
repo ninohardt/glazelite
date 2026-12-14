@@ -11,14 +11,19 @@
 // literal: dates, dates with a time, inf, -inf and nan. This file reads that
 // text into a tree and lays the tree out as TOML.
 //
-// The layout keeps the order of the members, so that fromTOML() returns the
-// list that was written. TOML wants the plain values of a table before its
-// sections, so within one table:
+// TOML wants the plain values of a table before its sections. There are two
+// layouts (argument `layout` of toTOML()).
+//
+// "ordered" keeps the order of the members, so that fromTOML() returns the
+// list that was written. Within one table:
 //   * a member that is a table, or an array of tables, and that has no plain
 //     value after it is a section: "[a.b]" or "[[a.b]]";
 //   * one that a plain value follows is written before that value, a table
 //     with dotted keys ("b.c = 1") and an array of tables as an array of
 //     inline tables.
+//
+// "sections" writes the plain values of a table first and then every table
+// and every array of tables as a section, each group in its order.
 
 #include <algorithm>
 #include <climits>
@@ -138,6 +143,8 @@ int hex_digit(char c) {
 
 class toml_writer {
  public:
+  explicit toml_writer(bool sections_first) : sections_first_(sections_first) {}
+
   std::string run(const node& root) {
     if (root.t == node::type::array && root.kids.empty()) return out_;  // list()
     if (!is_table(root))
@@ -150,16 +157,19 @@ class toml_writer {
   // The members of a table, whose sections are named `path`.
   void body(const node& table, const std::string& path) {
     unique_keys(table, path);
-    size_t sections = 0;  // the first member that is written as a section
-    for (size_t i = 0; i < table.kids.size(); ++i) {
-      if (is_plain(table.kids[i])) sections = i + 1;
+    size_t sections = 0;  // "ordered": the first member that is written as a section
+    if (!sections_first_) {
+      for (size_t i = 0; i < table.kids.size(); ++i) {
+        if (is_plain(table.kids[i])) sections = i + 1;
+      }
     }
-    for (size_t i = 0; i < sections; ++i) {
+    for (size_t i = 0; i < table.kids.size(); ++i) {
       const node& kid = table.kids[i];
-      line(key(kid.key), kid, path);
+      if (sections_first_ ? is_plain(kid) : i < sections) line(key(kid.key), kid, path);
     }
     for (size_t i = sections; i < table.kids.size(); ++i) {
       const node& kid = table.kids[i];
+      if (sections_first_ && is_plain(kid)) continue;
       const std::string name = path.empty() ? key(kid.key) : path + "." + key(kid.key);
       if (is_table(kid)) {
         // A table that consists of sections needs no header of its own.
@@ -334,19 +344,24 @@ class toml_writer {
                              ", and TOML allows a key once in a table");
   }
 
+  const bool sections_first_;
   std::string out_;
   std::string where_;  // the member being written, for the error for a missing value
 };
 
 }  // namespace
 
-// toTOML(): `opts` is what .toml_options() returns.
-extern "C" SEXP glazelite_to_toml(SEXP x, SEXP opts) {
+// toTOML(): `opts` is what .toml_options() returns, `sections` whether the
+// layout is "sections".
+extern "C" SEXP glazelite_to_toml(SEXP x, SEXP opts, SEXP sections) {
   bool replaced = false;
   SEXP result = glazelite::guarded([&]() -> SEXP {
+    if (TYPEOF(sections) != LGLSXP || XLENGTH(sections) != 1 || LOGICAL(sections)[0] == NA_LOGICAL)
+      throw std::runtime_error("invalid layout");
+    const bool sections_first = LOGICAL(sections)[0] != 0;
     const std::string json = glazelite::write_generated_json(x, opts, replaced);
     const node root = tree_reader(json.data(), json.data() + json.size()).run();
-    const std::string toml = toml_writer().run(root);
+    const std::string toml = toml_writer(sections_first).run(root);
     // The JSON writer takes R's word for the encoding of a string. TOML text
     // is UTF-8, and fromTOML() refuses anything else.
     size_t line = 0;
