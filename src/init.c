@@ -9,6 +9,8 @@ extern SEXP glazelite_from_json(SEXP, SEXP, SEXP, SEXP, SEXP);
 extern SEXP glazelite_from_ndjson(SEXP, SEXP, SEXP, SEXP, SEXP);
 extern SEXP glazelite_read_ndjson(SEXP, SEXP, SEXP, SEXP, SEXP);
 extern SEXP glazelite_read_json(SEXP, SEXP, SEXP, SEXP, SEXP);
+extern SEXP glazelite_from_toml(SEXP, SEXP, SEXP, SEXP, SEXP);
+extern SEXP glazelite_read_toml(SEXP, SEXP, SEXP, SEXP, SEXP);
 extern SEXP glazelite_ndjson_open(SEXP, SEXP);
 extern SEXP glazelite_ndjson_page(SEXP, SEXP, SEXP, SEXP, SEXP, SEXP);
 extern SEXP glazelite_ndjson_close(SEXP);
@@ -25,6 +27,8 @@ static const R_CallMethodDef call_methods[] = {
   {"glazelite_from_ndjson", (DL_FUNC) &glazelite_from_ndjson, 5},
   {"glazelite_read_ndjson", (DL_FUNC) &glazelite_read_ndjson, 5},
   {"glazelite_read_json", (DL_FUNC) &glazelite_read_json, 5},
+  {"glazelite_from_toml", (DL_FUNC) &glazelite_from_toml, 5},
+  {"glazelite_read_toml", (DL_FUNC) &glazelite_read_toml, 5},
   {"glazelite_ndjson_open", (DL_FUNC) &glazelite_ndjson_open, 2},
   {"glazelite_ndjson_page", (DL_FUNC) &glazelite_ndjson_page, 6},
   {"glazelite_ndjson_close", (DL_FUNC) &glazelite_ndjson_close, 1},

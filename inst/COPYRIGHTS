@@ -6,8 +6,8 @@ and are licensed under the MIT license (see the file LICENSE).
 
 The package bundles third-party C++ headers under 'inst/include/glaze'. They
 are a subset of the 'Glaze' library; the bundled commit is recorded in
-'inst/include/GLAZE-COMMIT'. Only the headers needed for JSON reading and
-writing are included.
+'inst/include/GLAZE-COMMIT'. Only the headers needed for reading and
+writing JSON and for reading TOML are included.
 
 Two changes were made to the upstream files, both because CRAN policy does not
 allow packages to disable compiler diagnostics:

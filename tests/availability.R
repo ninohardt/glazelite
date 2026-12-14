@@ -22,11 +22,14 @@ if (available && nzchar(Sys.getenv("GLAZELITE_REQUIRE_FALLBACK"))) {
 if (available) {
   stopifnot(identical(as.character(toJSON(1:3)), "[1,2,3]"))
   stopifnot(identical(fromJSON("[1,2,3]"), 1:3))
+  stopifnot(identical(fromTOML("a = [1, 2, 3]"), list(a = 1:3)))
 } else {
   path <- tempfile(fileext = ".json")
   writeLines("[1,2,3]", path)
   out <- tempfile(fileext = ".json")
   writeLines("original", out)
+  toml <- tempfile(fileext = ".toml")
+  writeLines("a = 1", toml)
   called <- FALSE
   iterator <- function() {
     called <<- TRUE
@@ -49,7 +52,9 @@ if (available) {
     stream_in_handler = function() stream_in(path, handler = function(page) NULL),
     prettify = function() prettify("[1,2,3]"),
     minify = function() minify("[1, 2, 3]"),
-    validate = function() validate("[1,2,3]")
+    validate = function() validate("[1,2,3]"),
+    fromTOML = function() fromTOML("a = 1"),
+    readTOML = function() readTOML(toml)
   )
   for (name in names(calls)) {
     message_text <- tryCatch({
@@ -66,5 +71,5 @@ if (available) {
   close(output)
   # Functions that need no JSON code keep working.
   stopifnot(inherits(unbox(1L), "scalar"))
-  unlink(c(path, out))
+  unlink(c(path, out, toml))
 }

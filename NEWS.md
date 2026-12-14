@@ -1,5 +1,13 @@
 # glazelite (development version)
 
+* New: `fromTOML()` reads TOML text and `readTOML()` reads a TOML file. A
+  document gives the R object that `fromJSON()` gives for the same data, with
+  the same arguments. Dates become `Date`, dates with a time become `POSIXct`
+  in UTC, and `inf` and `nan` become `Inf` and `NaN`. The reader follows TOML
+  1.1. It is tested against the public `toml-test` suite, which
+  `tools/toml-test.R` runs by hand: all invalid documents are rejected, and
+  all valid ones are read as expected except those with the character
+  U+0000, which R strings cannot hold. Writing TOML is not there yet.
 * On Windows, `read_json()`, `fromJSON()` with a file path and `stream_in()`
   with a file path can read files of 2 GiB and more. 0.2.0 stopped there with
   the error "cannot read JSON file", because it asked for the whole file in

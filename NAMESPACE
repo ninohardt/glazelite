@@ -2,9 +2,11 @@
 
 S3method(print,glazelite_json)
 export(fromJSON)
+export(fromTOML)
 export(glazelite_available)
 export(minify)
 export(prettify)
+export(readTOML)
 export(read_json)
 export(stream_in)
 export(stream_out)

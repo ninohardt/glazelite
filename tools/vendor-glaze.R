@@ -11,7 +11,8 @@
 # This directory is listed in .Rbuildignore and is not part of the built
 # package.
 
-entry_points <- c("glaze/json.hpp", "glaze/core/istream_buffer.hpp")
+# glaze/toml.hpp is for src/glaze_toml.cpp.
+entry_points <- c("glaze/json.hpp", "glaze/core/istream_buffer.hpp", "glaze/toml.hpp")
 
 args <- commandArgs(trailingOnly = TRUE)
 if (!length(args)) stop("usage: Rscript tools/vendor-glaze.R <glaze checkout> [<commit>]")

@@ -33,6 +33,8 @@ extern "C" SEXP glazelite_from_json(SEXP, SEXP, SEXP, SEXP, SEXP) { return unava
 extern "C" SEXP glazelite_from_ndjson(SEXP, SEXP, SEXP, SEXP, SEXP) { return unavailable(); }
 extern "C" SEXP glazelite_read_ndjson(SEXP, SEXP, SEXP, SEXP, SEXP) { return unavailable(); }
 extern "C" SEXP glazelite_read_json(SEXP, SEXP, SEXP, SEXP, SEXP) { return unavailable(); }
+extern "C" SEXP glazelite_from_toml(SEXP, SEXP, SEXP, SEXP, SEXP) { return unavailable(); }
+extern "C" SEXP glazelite_read_toml(SEXP, SEXP, SEXP, SEXP, SEXP) { return unavailable(); }
 extern "C" SEXP glazelite_ndjson_open(SEXP, SEXP) { return unavailable(); }
 extern "C" SEXP glazelite_ndjson_page(SEXP, SEXP, SEXP, SEXP, SEXP, SEXP) { return unavailable(); }
 extern "C" SEXP glazelite_ndjson_close(SEXP) { return unavailable(); }

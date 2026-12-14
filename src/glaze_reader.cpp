@@ -540,6 +540,11 @@ class direct_parser {
   // Records that came before the ones being parsed, for error messages when
   // a file is read page by page.
   void set_record_base(size_t n) { record_base_ = n; }
+
+  // Makes the parser read "-I", "-J" and "-N" as Inf, -Inf and NaN. JSON has
+  // no such numbers; the TOML reader writes them so for the floats inf and
+  // nan when it hands a document over as JSON text (see glaze_toml.cpp).
+  void allow_nonfinite() { nonfinite_ = true; }
   // Number of records in the buffer that parse_ndjson_buffer() last split.
   size_t records_seen() const { return records_seen_; }
 
@@ -621,6 +626,7 @@ class direct_parser {
   size_t ticks_ = 0;
   size_t record_base_ = 0;
   size_t records_seen_ = 0;
+  bool nonfinite_ = false;
   std::string str_buf_;
   raw_vec<int> tmp_ints_;
   raw_vec<double> tmp_reals_;
@@ -848,8 +854,27 @@ class direct_parser {
   // All inputs (R CHARSXP, std::string file buffer) are NUL-terminated at end_.
   GLZ_ALWAYS_INLINE bool parse_double_fast(double& out) noexcept {
     const auto res = glz::from_chars<true>(it_, end_, out);
-    if (res.ec != std::errc{} || res.ptr > end_) [[unlikely]] return false;
+    if (res.ec != std::errc{} || res.ptr > end_) [[unlikely]] return parse_nonfinite(it_, end_, out);
     it_ = res.ptr;
+    return true;
+  }
+
+  // The tokens of allow_nonfinite(). They begin like a negative number, so
+  // that they arrive wherever a number is read, and no number parser accepts
+  // them, so that they cost nothing unless a number has already failed.
+  static bool nonfinite_value(char c, double& out) noexcept {
+    switch (c) {
+      case 'I': out = R_PosInf; return true;
+      case 'J': out = R_NegInf; return true;
+      case 'N': out = R_NaN; return true;
+      default: return false;
+    }
+  }
+
+  // Reads such a token at `p` and moves `p` past it.
+  bool parse_nonfinite(const char*& p, const char* e, double& out) const noexcept {
+    if (!nonfinite_ || e - p < 2 || p[0] != '-' || !nonfinite_value(p[1], out)) return false;
+    p += 2;
     return true;
   }
 
@@ -865,7 +890,12 @@ class direct_parser {
     }
     if (p >= end_) return num_status::err;
     const unsigned char d0 = static_cast<unsigned char>(*p - '0');
-    if (d0 > 9) return num_status::err;
+    if (d0 > 9) {
+      // Not an integer; a token of allow_nonfinite() is left for the caller's
+      // path for doubles.
+      double ignored = 0.0;
+      return nonfinite_ && neg && nonfinite_value(*p, ignored) ? num_status::real : num_status::err;
+    }
     ++p;
     uint64_t val = d0;
     if (d0 == 0) {
@@ -1300,8 +1330,11 @@ class direct_parser {
         if (c == '-' || (c >= '0' && c <= '9')) [[likely]] {
           double dv = 0.0;
           const auto res = glz::from_chars<true>(p, e, dv);
-          if (res.ec != std::errc{} || res.ptr > e) [[unlikely]] { it_ = p; return R_NilValue; }
-          p = res.ptr;
+          if (res.ec != std::errc{} || res.ptr > e) [[unlikely]] {
+            if (!parse_nonfinite(p, e, dv)) { it_ = p; return R_NilValue; }
+          } else {
+            p = res.ptr;
+          }
           dst[count++] = dv;
         } else if (c == 'n') {
           if (e - p < 4 || std::memcmp(p, "null", 4) != 0) { it_ = p; return R_NilValue; }
@@ -3135,6 +3168,18 @@ int positive_int(SEXP x, const char* name) {
 }
 
 }  // namespace
+
+// See glazelite.h.
+SEXP glazelite::read_generated_json(const std::string& json, bool simplify_vector,
+                                    bool simplify_data_frame, bool simplify_matrix,
+                                    bool nested_data_frame) {
+  direct_parser parser(simplify_vector, simplify_data_frame, simplify_matrix, nested_data_frame);
+  parser.allow_nonfinite();
+  return parser.parse_document(json.data(), json.size());
+}
+
+// See glazelite.h.
+std::string glazelite::read_file(SEXP path) { return read_file_bytes(path, true); }
 
 extern "C" SEXP glazelite_from_json(SEXP txt, SEXP simplify_vector,
                                     SEXP simplify_data_frame, SEXP simplify_matrix,

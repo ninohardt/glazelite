@@ -304,12 +304,45 @@ Rscript tools/large-files.R
 
 ## Other formats
 
-glazelite reads and writes JSON only. Preliminary work has started on
-supporting other formats that Glaze can read and write, beginning with TOML
-and YAML. Nothing is implemented yet. The aim is that standard R objects can
-be written and read back unchanged, as far as each format allows, with the
-same rules as for JSON. The discussion is in
-[issue 1](https://github.com/ninohardt/glazelite/issues/1).
+The released glazelite reads and writes JSON only. Work on other formats
+that Glaze can read and write has started with TOML, and YAML is to follow.
+The aim is that standard R objects can be written and read back unchanged,
+as far as each format allows, with the same rules as for JSON. The
+discussion is in [issue 1](https://github.com/ninohardt/glazelite/issues/1).
+
+The development version on the branch `extra-format` reads TOML:
+
+```r
+fromTOML('
+released = 2026-12-14
+
+[[user]]
+name = "Ann"
+admin = true
+
+[[user]]
+name = "Bob"
+admin = false
+')
+#> $released
+#> [1] "2026-12-14"
+#>
+#> $user
+#>   name admin
+#> 1  Ann  TRUE
+#> 2  Bob FALSE
+```
+
+`fromTOML()` takes text and `readTOML()` a file. The result is what
+`fromJSON()` returns for the same data, with the same arguments. A TOML date
+becomes a `Date`, a date with a time a `POSIXct` in UTC, and `inf` and `nan`
+become `Inf` and `NaN`. The reader follows TOML 1.1. Of the 720 tests of the
+public [toml-test](https://github.com/toml-lang/toml-test) suite it rejects
+all 502 invalid documents and reads 214 of the 218 valid ones as expected;
+the other 4 contain the character U+0000, which R strings cannot hold, and
+are an error. Three more differences come from R's types: an integer outside
+R's integer range is a double, a time of day alone is a string, and a date
+with a time and no offset is read as UTC. Writing TOML is not there yet.
 
 ## Credits
 

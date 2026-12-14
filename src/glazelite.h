@@ -9,6 +9,7 @@
 #include <cstdio>
 #include <exception>
 #include <stdexcept>
+#include <string>
 
 // GLAZELITE_NO_BACKEND is defined when the C++ standard library is too old
 // for the bundled Glaze headers, which need the C++20 library concepts
@@ -64,6 +65,21 @@ template <class F> SEXP guarded(F&& f) {
   Rf_error("%s", message);
   return R_NilValue;  // not reached
 }
+
+#ifndef GLAZELITE_NO_BACKEND
+// Builds the R object for a JSON document that a reader of another format
+// has written in memory, with the rules and the arguments of fromJSON(). The
+// text may hold the tokens "-I", "-J" and "-N" for Inf, -Inf and NaN, which
+// JSON cannot carry. Throws a C++ exception for text that is not valid.
+// Defined in glaze_reader.cpp.
+SEXP read_generated_json(const std::string& json, bool simplify_vector, bool simplify_data_frame,
+                         bool simplify_matrix, bool nested_data_frame);
+
+// The bytes of the file that the one string `path` names, read as
+// read_json() reads a file. Throws a C++ exception that names the file when
+// it cannot be opened. Defined in glaze_reader.cpp.
+std::string read_file(SEXP path);
+#endif
 
 }  // namespace glazelite
 

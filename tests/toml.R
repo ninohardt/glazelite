@@ -1,0 +1,263 @@
+# fromTOML() and readTOML(). The public TOML test suite is run by hand with
+# tools/toml-test.R; this script checks what that suite cannot: the R objects
+# that come out, and the errors.
+library(glazelite)
+# Nothing to test where the package was built without its reader and writer;
+# tests/availability.R covers that build.
+if (!glazelite_available()) quit(save = "no", status = 0)
+
+problems <- character()
+check <- function(ok, what) {
+  passed <- tryCatch(isTRUE(ok), error = function(e) FALSE)
+  if (!passed) problems <<- c(problems, what)
+}
+# The error message, or "" when there is no error.
+message_of <- function(expr) tryCatch({ expr; "" }, error = conditionMessage)
+day <- function(x) as.Date(x)
+utc <- function(x) as.POSIXct(x, tz = "UTC", format = "%Y-%m-%d %H:%M:%OS")
+
+## ---- a document gives what fromJSON() gives for the same data ---------------
+same <- list(
+  scalars = c('i = 1\nf = 1.5\nwhole = 1.0\ns = "x"\nt = true\nhex = 0x10\nsep = 1_000\nexp = 1e2',
+              '{"i":1,"f":1.5,"whole":1.0,"s":"x","t":true,"hex":16,"sep":1000,"exp":100.0}'),
+  arrays = c('i = [1, 2]\nf = [1.5, 2.0]\nm = [1, 2.5]\ns = ["a", "b"]\nmix = [1, "a"]\nnone = []',
+             '{"i":[1,2],"f":[1.5,2.0],"m":[1,2.5],"s":["a","b"],"mix":[1,"a"],"none":[]}'),
+  matrix = c('m = [[1, 2], [3, 4]]\nragged = [[1], [2, 3]]',
+             '{"m":[[1,2],[3,4]],"ragged":[[1],[2,3]]}'),
+  tables = c('top = 1\n[a]\nx = 1\n[a.b]\ny = "z"\n[c]\n[d]\nq.r.s = true',
+             '{"top":1,"a":{"x":1,"b":{"y":"z"}},"c":{},"d":{"q":{"r":{"s":true}}}}'),
+  records = c('[[r]]\nid = 1\nname = "a"\n[[r]]\nid = 2\nname = "b"\nextra = 0.5\n[[r]]\nid = 3',
+              '{"r":[{"id":1,"name":"a"},{"id":2,"name":"b","extra":0.5},{"id":3}]}'),
+  nested_records = c('[[r]]\nid = 1\n[r.pos]\nx = 1.5\ny = 2.5\n[[r]]\nid = 2\n[r.pos]\nx = 3.5\ny = 4.5',
+                     '{"r":[{"id":1,"pos":{"x":1.5,"y":2.5}},{"id":2,"pos":{"x":3.5,"y":4.5}}]}'),
+  inline = c('p = { x = 1, y = [1, 2], z = { w = "v" } }\nlist = [{ a = 1 }, { a = 2 }]',
+             '{"p":{"x":1,"y":[1,2],"z":{"w":"v"}},"list":[{"a":1},{"a":2}]}'),
+  strings = c('a = "tab\\there"\nb = \'C:\\path\'\nc = """\nfirst\nsecond"""\nd = "\\u00e9\\U0001F600"\n"key with space" = 1\n"" = 2',
+              '{"a":"tab\\there","b":"C:\\\\path","c":"first\\nsecond","d":"\\u00e9\\ud83d\\ude00","key with space":1,"":2}'),
+  big = c('a = 9223372036854775807\nb = 2147483648\nc = 2147483647\nd = -2147483648\ne = -2147483647',
+          '{"a":9223372036854775807,"b":2147483648,"c":2147483647,"d":-2147483648,"e":-2147483647}'),
+  empty = c("", "{}"),
+  comments = c("# only a comment\n\n  # and another\n", "{}")
+)
+for (name in names(same)) {
+  toml <- same[[name]][1L]
+  json <- same[[name]][2L]
+  check(identical(fromTOML(toml), fromJSON(json)), paste("differs from fromJSON():", name))
+  check(identical(fromTOML(toml, simplifyVector = FALSE), fromJSON(json, simplifyVector = FALSE)),
+        paste("differs from fromJSON() with simplifyVector = FALSE:", name))
+  check(identical(fromTOML(toml, simplifyDataFrame = FALSE, simplifyMatrix = FALSE),
+                  fromJSON(json, simplifyDataFrame = FALSE, simplifyMatrix = FALSE)),
+        paste("differs from fromJSON() without data frames and matrices:", name))
+  check(identical(fromTOML(toml, nestedDataFrame = FALSE), fromJSON(json, nestedDataFrame = FALSE)),
+        paste("differs from fromJSON() with nestedDataFrame = FALSE:", name))
+}
+x <- fromTOML(same$scalars[1L])
+check(is.integer(x$i) && is.double(x$whole) && is.double(x$exp) && is.integer(x$hex),
+      "integers and floats do not keep their types")
+check(is.data.frame(fromTOML(same$records[1L])$r), "an array of tables is not a data frame")
+
+## ---- dates and times ----------------------------------------------------------
+x <- fromTOML('
+d = 1979-05-27
+z = 1979-05-27T07:32:00Z
+o = 1979-05-27T00:32:00-07:00
+p = 1979-05-27T13:02:00+05:30
+l = 1979-05-27T07:32:00
+sp = 1979-05-27 07:32:00Z
+low = 1979-05-27t07:32:00z
+frac = 1979-05-27T07:32:00.5Z
+nosec = 1979-05-27T07:32Z
+clock = 07:32:00
+old = 1900-03-01
+leap = 2000-02-29
+far = 9999-12-31T23:59:59Z
+zero = 0000-01-01
+')
+check(identical(x$d, day("1979-05-27")), "a date is not a Date")
+check(identical(x$z, utc("1979-05-27 07:32:00")), "a date with a time and Z is not POSIXct in UTC")
+check(identical(attr(x$z, "tzone"), "UTC"), "the time zone of a date with a time is not UTC")
+for (name in c("o", "p", "l", "sp", "low", "nosec")) {
+  check(identical(x[[name]], x$z), paste("date with a time, form", name, "is another instant"))
+}
+check(isTRUE(all.equal(as.numeric(x$frac) - as.numeric(x$z), 0.5)), "fraction of a second is lost")
+check(identical(x$clock, "07:32:00"), "a time of day is not a string")
+check(identical(x$old, day("1900-03-01")) && identical(x$leap, day("2000-02-29")), "dates before 1970 or leap days")
+check(identical(as.numeric(x$far), 253402300799) && identical(as.numeric(x$zero), -719528), "the first and last year")
+
+x <- fromTOML('
+days = [1979-05-27, 2000-02-29]
+times = [1979-05-27T07:32:00Z, 1979-05-27T08:32:00]
+both = [1979-05-27, 1979-05-27T07:32:00Z]
+text = [1979-05-27, "x"]
+number = [1979-05-27, 1]
+grid = [[1979-05-27, 1979-05-28], [1980-01-01, 1980-01-02]]
+clocks = [07:32:00, 08:00:00]
+')
+check(identical(x$days, day(c("1979-05-27", "2000-02-29"))), "an array of dates is not a Date vector")
+check(identical(x$times, utc(c("1979-05-27 07:32:00", "1979-05-27 08:32:00"))), "an array of dates with times")
+check(identical(x$both, c("1979-05-27", "1979-05-27T07:32:00Z")), "dates mixed with dates with a time are not strings")
+check(identical(x$text, c("1979-05-27", "x")), "dates mixed with strings are not strings")
+check(identical(x$number, list(day("1979-05-27"), 1L)), "a date next to a number")
+check(identical(x$grid, list(day(c("1979-05-27", "1979-05-28")), day(c("1980-01-01", "1980-01-02")))),
+      "an array of arrays of dates is not a list of Date vectors")
+check(identical(x$clocks, c("07:32:00", "08:00:00")), "an array of times of day")
+x <- fromTOML('[[e]]\nname = "a"\nday = 2026-12-14\nat = 2026-12-14T10:00:00Z\n[[e]]\nname = "b"\n[[e]]\nname = "c"\nday = 2026-12-16\nat = 2026-12-16T10:00:00+01:00')$e
+check(is.data.frame(x) && identical(x$day, day(c("2026-12-14", NA, "2026-12-16"))) &&
+        identical(x$at, utc(c("2026-12-14 10:00:00", NA, "2026-12-16 09:00:00"))),
+      "dates in the columns of a data frame")
+x <- fromTOML('d = [1979-05-27, 2000-02-29]', simplifyVector = FALSE)
+check(identical(x, list(d = list(day("1979-05-27"), day("2000-02-29")))), "dates with simplifyVector = FALSE")
+# A date-like key, a date in a string and a date in a comment are no dates.
+x <- fromTOML('1979-05-27 = 1 # 1979-05-27\ns = "1979-05-27"\n[2000-01-01]\nk = \'\'\'2000-01-01\'\'\'')
+check(identical(x, list("1979-05-27" = 1L, s = "1979-05-27", "2000-01-01" = list(k = "2000-01-01"))),
+      "something that only looks like a date is read as one")
+# Strings that begin with the characters that mark dates internally.
+x <- fromTOML('s = "\\u0001d3433\\u00011979-05-27"\nt = "\\u0002x"\nd = 1979-05-27')
+check(identical(x, list(s = "\001d3433\0011979-05-27", t = "\002x", d = day("1979-05-27"))),
+      "a string that begins with a control character is taken for a date")
+check(identical(fromTOML('s = "\\u0001d3433\\u00011979-05-27"')$s, "\001d3433\0011979-05-27"),
+      "a string that begins with a control character, in a document without dates")
+for (bad in c("1979-02-30", "1979-13-01", "1979-00-10", "1979-05-00", "1979-5-27", "79-05-27", "1900-02-29",
+              "1979-05-27T24:00:00Z", "1979-05-27T07:60:00Z", "1979-05-27T07:32:61Z", "1979-05-27T07:32:00+24:00",
+              "1979-05-27T07:32:00+0530", "1979-05-27T", "1979-05-27T07", "1979-05-27T07:32:00.Z", "1979-05-27x",
+              "1979-05-27 07:32:00 08:00", "07:32:0", "25:00:00", "7:32:00", "10000-01-01")) {
+  check(grepl("line 2", message_of(fromTOML(paste0("a = 1\nb = ", bad))), fixed = TRUE),
+        paste("invalid date or time is accepted or its line is not named:", bad))
+}
+
+## ---- inf and nan ---------------------------------------------------------------
+x <- fromTOML('a = inf\nb = -inf\nc = nan\nd = +inf\nv = [1.5, inf, -inf, nan]\nw = [1, inf]\nm = [[1.0, inf], [nan, 2.0]]\n[[r]]\nx = 1.5\n[[r]]\nx = inf\n[[r]]\nx = nan')
+check(identical(x$a, Inf) && identical(x$b, -Inf) && is.nan(x$c) && !is.na(x$c + 0) == FALSE && identical(x$d, Inf),
+      "inf and nan as single values")
+check(identical(x$v[1:3], c(1.5, Inf, -Inf)) && is.nan(x$v[4L]) && identical(x$w, c(1, Inf)), "inf and nan in arrays")
+check(is.matrix(x$m) && identical(x$m[1L, ], c(1, Inf)) && is.nan(x$m[2L, 1L]), "inf and nan in a matrix")
+check(is.data.frame(x$r) && identical(x$r$x[1:2], c(1.5, Inf)) && is.nan(x$r$x[3L]), "inf and nan in a data frame")
+check(identical(fromTOML('v = [inf, 1.5]\n[[r]]\nx = inf\nn = 1\n[[r]]\nx = 2.5\nn = 2'),
+                list(v = c(Inf, 1.5), r = data.frame(x = c(Inf, 2.5), n = 1:2))), "inf as the first value")
+check(identical(fromTOML('v = [1.5, inf]', simplifyVector = FALSE), list(v = list(1.5, Inf))), "inf with simplifyVector = FALSE")
+# The JSON functions must not have learned these values.
+for (text in c("-I", "[-N]", "[1.5,-J]", '{"a":-I}', '[{"a":1.5},{"a":-N}]')) {
+  check(nzchar(message_of(fromJSON(text))) && !validate(text), paste("fromJSON() or validate() accepts", text))
+}
+
+## ---- forms of input ------------------------------------------------------------
+doc <- 'title = "caf\u00e9 \u65e5\u672c"\n"\u65e5" = 1\nn = [1, 2]\n'
+expected <- list(title = "caf\u00e9 \u65e5\u672c", "\u65e5" = 1L, n = 1:2)
+check(identical(fromTOML(doc), expected), "text that is not ASCII")
+check(identical(Encoding(fromTOML(doc)$title), "UTF-8"), "strings are not marked as UTF-8")
+check(identical(fromTOML(strsplit(doc, "\n", fixed = TRUE)[[1L]]), expected), "one element for each line")
+check(identical(fromTOML(paste0("\ufeff", doc)), expected), "a byte-order mark")
+check(identical(fromTOML(gsub("\n", "\r\n", doc, fixed = TRUE)), expected), "CR LF line ends")
+# A line end inside a multi-line string is "\n", whatever ends the lines of
+# the file, so that a document gives the same value on every system.
+multi <- 'a = """\none\ntwo"""\nb = \'\'\'\none\ntwo\'\'\'\nc = \'\'\'one\n\'\'\'\'\nd = """one\\\n   two\nthree"""\ne = "x"\n'
+check(identical(fromTOML(multi), list(a = "one\ntwo", b = "one\ntwo", c = "one\n'", d = "onetwo\nthree", e = "x")), "multi-line strings")
+check(identical(fromTOML(gsub("\n", "\r\n", multi, fixed = TRUE)), fromTOML(multi)), "CR LF inside multi-line strings is not read as a line feed")
+check(startsWith(message_of(fromTOML(paste0(gsub("\n", "\r\n", multi, fixed = TRUE), "f = @"))), "invalid TOML at line 13:"),
+      "line number after CR LF in multi-line strings")
+check(nzchar(message_of(fromTOML('a = """one\rtwo"""'))), "a carriage return alone in a multi-line string is accepted")
+latin <- iconv('s = "caf\u00e9"', "UTF-8", "latin1")
+check(identical(Encoding(latin), "latin1") && identical(fromTOML(latin), list(s = "caf\u00e9")), "text marked as Latin-1")
+path <- tempfile(fileext = ".toml")
+writeBin(charToRaw(enc2utf8(doc)), path)
+check(identical(readTOML(path), expected), "readTOML() differs from fromTOML()")
+check(identical(readTOML(path, simplifyVector = FALSE), fromTOML(doc, simplifyVector = FALSE)), "readTOML() passes its arguments on")
+writeBin(c(as.raw(c(0xef, 0xbb, 0xbf)), charToRaw(enc2utf8(doc))), path)
+check(identical(readTOML(path), expected), "readTOML() of a file with a byte-order mark")
+invisible(writeBin(raw(0), path))
+check(identical(readTOML(path), fromJSON("{}")), "readTOML() of an empty file")
+writeBin(c(charToRaw('a = "'), as.raw(0xe9), charToRaw('"\n')), path)
+check(grepl("UTF-8", message_of(readTOML(path)), fixed = TRUE), "a file that is not UTF-8 is read")
+writeBin(c(charToRaw("a = 1\nb = \""), as.raw(0), charToRaw("\"\n")), path)
+check(nzchar(message_of(readTOML(path))), "a file with a NUL byte is read")
+unlink(path)
+check(grepl("cannot open", message_of(readTOML(path)), fixed = TRUE), "error for a missing file")
+check(grepl("cannot open", message_of(readTOML(tempdir())), fixed = TRUE), "error for a directory")
+for (bad in list(NA_character_, 1, NULL, character(), c("a = 1", NA), list("a = 1"))) {
+  check(grepl("txt must be", message_of(fromTOML(bad)), fixed = TRUE), "an invalid txt is accepted")
+}
+check(nzchar(message_of(fromTOML("a = 1", simplifyVector = NA))), "simplifyVector = NA is accepted")
+check(nzchar(message_of(fromTOML("a = 1", simplifyVector = "yes"))), "a simplifyVector that is no logical is accepted")
+bytes <- 'a = "\xe9"'
+Encoding(bytes) <- "bytes"
+check(grepl("bytes", message_of(fromTOML(bytes)), fixed = TRUE), "text marked as bytes is accepted")
+# A file path is not read by fromTOML(): the path is no TOML.
+check(nzchar(message_of(fromTOML(path))), "fromTOML() takes a path for text")
+
+## ---- errors name the line -----------------------------------------------------
+bad <- list(
+  "two statements on a line" = c("a = 1\nb = 2 c = 3", 2),
+  "statement after a table name" = c("[t] a = 1", 1),
+  "duplicate key" = c("a = 1\n\na = 2", 3),
+  "duplicate table" = c("[t]\na = 1\n[t]\nb = 2", 3),
+  "key that is a table and a value" = c("a.b = 1\na = 2", 2),
+  "missing value" = c("a = 1\nb =", 2),
+  "missing key" = c("a = 1\n\n= 2", 3),
+  "no equals sign" = c("a = 1\nb", 2),
+  "array not closed" = c("a = [1, 2", 1),
+  "inline table not closed" = c("a = 1\nx = {a = 1", 2),
+  "string not closed" = c('a = "abc', 1),
+  "multi-line string not closed" = c('a = 1\nb = """abc\n\n', 2),
+  "leading zero" = c("a = 1\nb = 01", 2),
+  "unknown word" = c("a = 1\n\n\nb = tru", 4),
+  "bare carriage return" = c("a = 1\r b = 2", 1),
+  "bare key that is not ASCII" = c("a = 1\ncaf\u00e9 = 2", 2),
+  "after an inline table over several lines" = c("a = {\n  x = 1\n}\nb = @", 4),
+  "after a multi-line string" = c('a = """\n\n"""\nb = @', 4),
+  "after an array over several lines" = c("a = [\n1,\n2,\n]\nb = @", 5),
+  "unknown escape" = c('a = "\\q"', 1),
+  "empty table name" = c("a = 1\n[]", 2),
+  "array of tables not closed" = c("[[t]\na = 1", 1)
+)
+for (name in names(bad)) {
+  got <- message_of(fromTOML(bad[[name]][1L]))
+  check(startsWith(got, paste0("invalid TOML at line ", bad[[name]][2L], ":")),
+        sprintf("%s: expected an error at line %s, got '%s'", name, bad[[name]][2L], got))
+}
+check(grepl("U+0000", message_of(fromTOML('a = "x\\u0000y"')), fixed = TRUE), "a string with U+0000 is read")
+check(grepl("U+0000", message_of(fromTOML('"k\\u0000" = 1')), fixed = TRUE), "a key with U+0000 is read")
+
+## ---- TOML 1.1 and forms that the bundled Glaze does not take as they are -------
+x <- fromTOML('a = """"quoted""""\nb = """x"""""\nc = \'\'\'\'single\'\'\'\'\nd = \'\'\'y"\\\'\'\'\'\'\ne = """\\\n   joined"""\nf = \'\'\'\nfirst line dropped\'\'\'')
+check(identical(x, list(a = '"quoted"', b = 'x""', c = "'single'", d = "y\"\\''", e = "joined", f = "first line dropped")),
+      "quotes next to the end of a multi-line string")
+check(identical(fromTOML('a = "\\x41\\xe9\\xC3\\xa9"')$a, "A\u00e9\u00c3\u00a9"), "the escape \\x gives a byte and not a character")
+x <- fromTOML('t = {\n  a = 1, # first\n  b = [1,\n    2]\n  ,\n  c = { d = "e"\n  },\n}\nafter = true')
+check(identical(x, list(t = list(a = 1L, b = 1:2, c = list(d = "e")), after = TRUE)), "line ends and a trailing comma in an inline table")
+check(identical(fromTOML("a = [1, 2,]\nb = [\n  # none\n]")$a, 1:2), "a trailing comma and a comment in an array")
+
+## ---- size and depth -------------------------------------------------------------
+n <- 3000L
+toml <- paste0("[[r]]\nid = ", seq_len(n), "\nname = \"n", seq_len(n), "\"\nwhen = 2026-12-14\nx = ", seq_len(n) / 8, collapse = "\n")
+x <- fromTOML(toml)$r
+check(identical(x, data.frame(id = seq_len(n), name = paste0("n", seq_len(n)), when = rep(day("2026-12-14"), n), x = seq_len(n) / 8)),
+      "a document with 3000 records")
+long <- strrep("0123456789", 20000L)
+check(identical(fromTOML(paste0('s = "', long, '"'))$s, long), "a string of 200000 characters")
+many <- paste0("k", seq_len(5000L), " = ", seq_len(5000L), collapse = "\n")
+check(identical(unlist(fromTOML(many), use.names = FALSE), seq_len(5000L)), "5000 keys")
+deep <- function(n) fromTOML(paste0("a = ", strrep("[", n), "1", strrep("]", n)))
+check(is.list(deep(100L)), "100 nested arrays are not read")
+for (n in c(300L, 401L, 100000L)) check(grepl("invalid TOML", message_of(deep(n)), fixed = TRUE), paste(n, "nested arrays: no error"))
+check(grepl("invalid TOML", message_of(fromTOML(paste0("a = ", strrep("{b = ", 5000L), "1", strrep("}", 5000L)))), fixed = TRUE),
+      "5000 nested inline tables: no error")
+check(grepl("invalid TOML", message_of(fromTOML(paste0(paste(rep("a", 100000L), collapse = "."), " = 1"))), fixed = TRUE),
+      "a key with 100000 parts: no error")
+
+## ---- optional: under gctorture ---------------------------------------------------
+if (nzchar(Sys.getenv("GLAZELITE_TEST_GCTORTURE"))) {
+  toml <- paste0('title = "', strrep("T", 80), '"\nday = 2026-12-14\nv = [1.5, inf]\n',
+                 paste0("[[r]]\nname = \"", strrep("U", 70), 1:6, "\"\nat = 2026-12-14T10:00:00Z\n", collapse = ""))
+  for (simplify in c(TRUE, FALSE)) {
+    invisible(gctorture2(step = 1L))
+    got <- try(fromTOML(toml, simplifyVector = simplify), silent = TRUE)
+    invisible(gctorture2(step = 0L))
+    junk <- lapply(1:3000, function(i) paste0(strrep(sample(letters, 1), sample(1:120, 1)), i))
+    check(identical(got, fromTOML(toml, simplifyVector = simplify)), paste("gctorture: fromTOML(), simplifyVector =", simplify))
+  }
+}
+
+if (length(problems)) {
+  counts <- table(problems)
+  stop(length(counts), " kind(s) of problem:\n  ", paste(sprintf("%s (%d)", names(counts), as.integer(counts)), collapse = "\n  "), call. = FALSE)
+}
