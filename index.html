@@ -29,7 +29,7 @@
 
     <a class="navbar-brand me-2" href="index.html">glazelite</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.2.0</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.2.0.9000</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -354,7 +354,9 @@
 <li>
 <code>serializeJSON()</code>, <code>rbind_pages()</code> and the base64 helpers are not provided.</li>
 </ul>
-<p>One argument has no counterpart in jsonlite. In a data frame, a field that holds objects becomes a data frame column with one column for every key, as in jsonlite. Where the keys are data, such as <code>{"id": 1, "score": {"ann": 3}}</code> in one record and <code>{"id": 2, "score": {"bob": 5}}</code> in the next, that column gets one mostly empty column per key, and a result of 8000 such records needs about 250 MB. With <code>nestedDataFrame = FALSE</code>, <code><a href="reference/fromJSON.html">fromJSON()</a></code>, <code><a href="reference/read_json.html">read_json()</a></code> and <code><a href="reference/stream_in.html">stream_in()</a></code> return such a field as a list column of named lists, whose size grows with the input.</p>
+<p>Two arguments have no counterpart in jsonlite.</p>
+<p><code><a href="reference/stream_in.html">stream_in()</a></code> reads a file path as UTF-8, which is what JSON requires, and does not convert it. For a file in another encoding, name it, as in <code>stream_in(path, encoding = "latin1")</code>; R then converts the text while reading, which is several times slower.</p>
+<p>In a data frame, a field that holds objects becomes a data frame column with one column for every key, as in jsonlite. Where the keys are data, such as <code>{"id": 1, "score": {"ann": 3}}</code> in one record and <code>{"id": 2, "score": {"bob": 5}}</code> in the next, that column gets one mostly empty column per key, and a result of 8000 such records needs about 250 MB. With <code>nestedDataFrame = FALSE</code>, <code><a href="reference/fromJSON.html">fromJSON()</a></code>, <code><a href="reference/read_json.html">read_json()</a></code> and <code><a href="reference/stream_in.html">stream_in()</a></code> return such a field as a list column of named lists, whose size grows with the input.</p>
 </div>
 <div class="section level2">
 <h2 id="large-files">Large files<a class="anchor" aria-label="anchor" href="#large-files"></a>
@@ -362,6 +364,9 @@
 <p><code><a href="reference/toJSON.html">toJSON()</a></code> returns one R string and therefore cannot exceed R’s string limit. <code><a href="reference/write_json.html">write_json()</a></code> and <code><a href="reference/stream_out.html">stream_out()</a></code> do not have that limit: values are split and flushed to the file through an output buffer of about 64 KiB, including pretty-printed output. The R object being written must still fit in memory; with <code><a href="reference/stream_out.html">stream_out()</a></code> a generated batch need not be kept once it is written.</p>
 <p>On a Linux development machine, a batch generator wrote an NDJSON file of 2,181,230,740 bytes in 7.86 seconds with a peak process memory of about 64 MiB.</p>
 <p><code><a href="reference/read_json.html">read_json()</a></code> holds the file in native memory while it builds the R result. For bounded memory with NDJSON, use <code><a href="reference/stream_in.html">stream_in()</a></code> with a handler and a positive whole number for <code>pagesize</code>. Embedded NUL bytes are errors. The final line may end without a newline.</p>
+<p>On Windows, glazelite 0.2.0 cannot read a file of 2 GiB or more and stops with “cannot read JSON file”. The development version reads such files; writing them works in both. In the development version <code><a href="reference/stream_in.html">stream_in()</a></code> with a file path and a handler is also about 15 times faster than in 0.2.0, close to reading the file whole.</p>
+<p>Files above 2 GiB are too large for the package checks. They are tested by hand before a release:</p>
+<div class="sourceCode" id="cb9"><pre class="sourceCode sh"><code class="sourceCode bash"><span id="cb9-1"><a href="#cb9-1" tabindex="-1"></a><span class="ex">Rscript</span> tools/large-files.R</span></code></pre></div>
 </div>
 <div class="section level2">
 <h2 id="other-formats">Other formats<a class="anchor" aria-label="anchor" href="#other-formats"></a>

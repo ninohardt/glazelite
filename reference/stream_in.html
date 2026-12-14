@@ -13,7 +13,7 @@ fromJSON(); with a handler, each page is simplified on its own."><meta property=
 
     <a class="navbar-brand me-2" href="../index.html">glazelite</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.2.0</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.2.0.9000</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -40,7 +40,7 @@ fromJSON(); with a handler, each page is simplified on its own."><meta property=
 <div class="row">
   <main id="main" class="col-md-9"><div class="page-header">
       <img src="../logo.png" class="logo" alt=""><h1>Read newline-delimited JSON in pages</h1>
-      <small class="dont-index">Source: <a href="https://github.com/ninohardt/glazelite/blob/v0.2.0/R/json.R" class="external-link"><code>R/json.R</code></a></small>
+      <small class="dont-index">Source: <a href="https://github.com/ninohardt/glazelite/blob/main/R/json.R" class="external-link"><code>R/json.R</code></a></small>
       <div class="d-none name"><code>stream_in.Rd</code></div>
     </div>
 
@@ -61,7 +61,8 @@ Records are simplified as the elements of one JSON array would be by
 <span>  simplifyVector <span class="op">=</span> <span class="cn">TRUE</span>,</span>
 <span>  simplifyDataFrame <span class="op">=</span> <span class="va">simplifyVector</span>,</span>
 <span>  simplifyMatrix <span class="op">=</span> <span class="va">simplifyVector</span>,</span>
-<span>  nestedDataFrame <span class="op">=</span> <span class="cn">TRUE</span></span>
+<span>  nestedDataFrame <span class="op">=</span> <span class="cn">TRUE</span>,</span>
+<span>  encoding <span class="op">=</span> <span class="st">"UTF-8"</span></span>
 <span><span class="op">)</span></span></code></pre></div>
     </div>
 
@@ -111,6 +112,13 @@ becomes a data frame column, as in jsonlite, or, if <code>FALSE</code>, a list
 column of named lists. Has no effect unless <code>simplifyDataFrame</code> is in
 effect. jsonlite has no such argument.</p></dd>
 
+
+<dt id="arg-encoding">encoding<a class="anchor" aria-label="anchor" href="#arg-encoding"></a></dt>
+<dd><p>The encoding of the file when <code>con</code> is a path: <code>"UTF-8"</code>
+(the default) or a name that <code><a href="https://rdrr.io/r/base/iconv.html" class="external-link">iconv()</a></code> knows, such as <code>"latin1"</code> or
+<code>"UTF-16LE"</code>. For a connection, give the encoding when the connection is
+created, as in <code>file(path, encoding = "latin1")</code>.</p></dd>
+
 </dl></div>
     <div class="section level2">
     <h2 id="value">Value<a class="anchor" aria-label="anchor" href="#value"></a></h2>
@@ -118,6 +126,15 @@ effect. jsonlite has no such argument.</p></dd>
 records are objects that can form one (see <code><a href="fromJSON.html">fromJSON()</a></code>) and
 <code>simplifyDataFrame = TRUE</code>, otherwise a list or vector with one element
 per record. With a <code>handler</code>, <code>NULL</code>, invisibly.</p>
+    </div>
+    <div class="section level2">
+    <h2 id="details">Details<a class="anchor" aria-label="anchor" href="#details"></a></h2>
+    <p>JSON text is UTF-8, and a file path is read as UTF-8 without converting
+it. For a file in another encoding, name the encoding in <code>encoding</code>; R then
+converts the text while reading, which is several times slower. That
+conversion passes through the encoding of the R session. In a session
+that is not UTF-8, a character that the session's encoding lacks is
+therefore an error.</p>
     </div>
     <div class="section level2">
     <h2 id="see-also">See also<a class="anchor" aria-label="anchor" href="#see-also"></a></h2>

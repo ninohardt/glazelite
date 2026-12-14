@@ -27,16 +27,16 @@
 ## Citation
 
 Source:
-[`DESCRIPTION`](https://github.com/ninohardt/glazelite/blob/v0.2.0/DESCRIPTION)
+[`DESCRIPTION`](https://github.com/ninohardt/glazelite/blob/main/DESCRIPTION)
 
 Hardt N (2026). *glazelite: Fast JSON Reading and Writing with the
-'Glaze' C++ Library*. R package version 0.2.0,
+'Glaze' C++ Library*. R package version 0.2.0.9000,
 <https://ninohardt.github.io/glazelite/>.
 
     @Manual{,
       title = {glazelite: Fast JSON Reading and Writing with the 'Glaze' C++ Library},
       author = {Nino Hardt},
       year = {2026},
-      note = {R package version 0.2.0},
+      note = {R package version 0.2.0.9000},
       url = {https://ninohardt.github.io/glazelite/},
     }

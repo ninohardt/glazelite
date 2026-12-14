@@ -286,10 +286,17 @@ glazelite does not cover all of jsonlite. What is missing or different:
 - `serializeJSON()`, `rbind_pages()` and the base64 helpers are not
   provided.
 
-One argument has no counterpart in jsonlite. In a data frame, a field
-that holds objects becomes a data frame column with one column for every
-key, as in jsonlite. Where the keys are data, such as
-`{"id": 1, "score": {"ann": 3}}` in one record and
+Two arguments have no counterpart in jsonlite.
+
+[`stream_in()`](https://ninohardt.github.io/glazelite/reference/stream_in.md)
+reads a file path as UTF-8, which is what JSON requires, and does not
+convert it. For a file in another encoding, name it, as in
+`stream_in(path, encoding = "latin1")`; R then converts the text while
+reading, which is several times slower.
+
+In a data frame, a field that holds objects becomes a data frame column
+with one column for every key, as in jsonlite. Where the keys are data,
+such as `{"id": 1, "score": {"ann": 3}}` in one record and
 `{"id": 2, "score": {"bob": 5}}` in the next, that column gets one
 mostly empty column per key, and a result of 8000 such records needs
 about 250 MB. With `nestedDataFrame = FALSE`,
@@ -323,6 +330,20 @@ bounded memory with NDJSON, use
 [`stream_in()`](https://ninohardt.github.io/glazelite/reference/stream_in.md)
 with a handler and a positive whole number for `pagesize`. Embedded NUL
 bytes are errors. The final line may end without a newline.
+
+On Windows, glazelite 0.2.0 cannot read a file of 2 GiB or more and
+stops with “cannot read JSON file”. The development version reads such
+files; writing them works in both. In the development version
+[`stream_in()`](https://ninohardt.github.io/glazelite/reference/stream_in.md)
+with a file path and a handler is also about 15 times faster than in
+0.2.0, close to reading the file whole.
+
+Files above 2 GiB are too large for the package checks. They are tested
+by hand before a release:
+
+``` sh
+Rscript tools/large-files.R
+```
 
 ## Other formats
 

@@ -7,7 +7,7 @@
 
     <a class="navbar-brand me-2" href="../index.html">glazelite</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.2.0</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.2.0.9000</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -34,11 +34,24 @@
 <div class="row">
   <main id="main" class="col-md-9"><div class="page-header">
       <img src="../logo.png" class="logo" alt=""><h1>Changelog</h1>
-      <small>Source: <a href="https://github.com/ninohardt/glazelite/blob/v0.2.0/NEWS.md" class="external-link"><code>NEWS.md</code></a></small>
+      <small>Source: <a href="https://github.com/ninohardt/glazelite/blob/main/NEWS.md" class="external-link"><code>NEWS.md</code></a></small>
     </div>
 
     <div class="section level2">
-<h2 class="pkg-version" data-toc-text="0.2.0" id="glazelite-020">glazelite 0.2.0<a class="anchor" aria-label="anchor" href="#glazelite-020"></a></h2>
+<h2 class="pkg-version" data-toc-text="development version" id="glazelite-development-version">glazelite (development version)<a class="anchor" aria-label="anchor" href="#glazelite-development-version"></a></h2>
+<ul><li>On Windows, <code><a href="../reference/read_json.html">read_json()</a></code>, <code><a href="../reference/fromJSON.html">fromJSON()</a></code> with a file path and <code><a href="../reference/stream_in.html">stream_in()</a></code> with a file path can read files of 2 GiB and more. 0.2.0 stopped there with the error “cannot read JSON file”, because it asked for the whole file in one read, which Windows refuses above 2^31 - 1 bytes. Files are now read in pieces of 64 MiB. Writing was not affected.</li>
+<li>
+<code><a href="../reference/stream_in.html">stream_in()</a></code> with a file path and a <code>handler</code> is about 15 times faster. The pages are now read from the file and split into lines in C++. 0.2.0 read them through an R connection that converted the text from UTF-8, which took nearly all of the time. A file of 286 MB with 2.1 million records takes 1.1 seconds instead of 17.5.</li>
+<li>Reading a path page by page now behaves like reading it whole. An error names the record by its number in the file and not within the page; invalid UTF-8 gives “invalid JSON in record …” instead of an error from the connection; and on Windows a Ctrl-Z byte no longer ends the input without an error. In an R session that is not UTF-8, 0.2.0 stopped with “invalid input found on input connection” at the first character that the session’s encoding lacks; such files are now read.</li>
+<li>
+<code><a href="../reference/stream_in.html">stream_in()</a></code> has a new argument, <code>encoding</code>, for a file path that is not UTF-8, such as <code>encoding = "latin1"</code>. R converts such a file while reading it. For a connection, the encoding is given when the connection is created.</li>
+<li>
+<code><a href="../reference/stream_in.html">stream_in()</a></code> reports a <code>handler</code> that is not a function as such.</li>
+<li>
+<code>tools/large-files.R</code> writes and reads files above 2 GiB and checks that every value comes back unchanged. It is run by hand before a release and is not part of the package checks, which cannot hold files of that size.</li>
+</ul></div>
+    <div class="section level2">
+<h2 class="pkg-version" data-toc-text="0.2.0" id="glazelite-020">glazelite 0.2.0<a class="anchor" aria-label="anchor" href="#glazelite-020"></a></h2><p class="text-muted">CRAN release: 2026-12-14</p>
 <div class="section level3">
 <h3 id="faster-0-2-0">Faster<a class="anchor" aria-label="anchor" href="#faster-0-2-0"></a></h3>
 <ul><li>Reading is 2 to 5 times faster than in 0.1.2. <code><a href="../reference/fromJSON.html">fromJSON()</a></code>, <code><a href="../reference/read_json.html">read_json()</a></code> and <code><a href="../reference/stream_in.html">stream_in()</a></code> now parse in a single pass straight into R vectors, data frames and lists, without building an intermediate document. <code><a href="../reference/stream_in.html">stream_in()</a></code> on a file path without a <code>handler</code> reads the file directly in C++ instead of going through <code><a href="https://rdrr.io/r/base/readLines.html" class="external-link">readLines()</a></code>.</li>

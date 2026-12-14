@@ -17,7 +17,8 @@ stream_in(
   simplifyVector = TRUE,
   simplifyDataFrame = simplifyVector,
   simplifyMatrix = simplifyVector,
-  nestedDataFrame = TRUE
+  nestedDataFrame = TRUE,
+  encoding = "UTF-8"
 )
 ```
 
@@ -65,6 +66,14 @@ stream_in(
   lists. Has no effect unless `simplifyDataFrame` is in effect. jsonlite
   has no such argument.
 
+- encoding:
+
+  The encoding of the file when `con` is a path: `"UTF-8"` (the default)
+  or a name that [`iconv()`](https://rdrr.io/r/base/iconv.html) knows,
+  such as `"latin1"` or `"UTF-16LE"`. For a connection, give the
+  encoding when the connection is created, as in
+  `file(path, encoding = "latin1")`.
+
 ## Value
 
 Without a `handler`, the collected records: a data frame when all
@@ -72,6 +81,15 @@ records are objects that can form one (see
 [`fromJSON()`](https://ninohardt.github.io/glazelite/reference/fromJSON.md))
 and `simplifyDataFrame = TRUE`, otherwise a list or vector with one
 element per record. With a `handler`, `NULL`, invisibly.
+
+## Details
+
+JSON text is UTF-8, and a file path is read as UTF-8 without converting
+it. For a file in another encoding, name the encoding in `encoding`; R
+then converts the text while reading, which is several times slower.
+That conversion passes through the encoding of the R session. In a
+session that is not UTF-8, a character that the session's encoding lacks
+is therefore an error.
 
 ## See also
 

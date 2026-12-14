@@ -1,6 +1,44 @@
 # Changelog
 
+## glazelite (development version)
+
+- On Windows,
+  [`read_json()`](https://ninohardt.github.io/glazelite/reference/read_json.md),
+  [`fromJSON()`](https://ninohardt.github.io/glazelite/reference/fromJSON.md)
+  with a file path and
+  [`stream_in()`](https://ninohardt.github.io/glazelite/reference/stream_in.md)
+  with a file path can read files of 2 GiB and more. 0.2.0 stopped there
+  with the error “cannot read JSON file”, because it asked for the whole
+  file in one read, which Windows refuses above 2^31 - 1 bytes. Files
+  are now read in pieces of 64 MiB. Writing was not affected.
+- [`stream_in()`](https://ninohardt.github.io/glazelite/reference/stream_in.md)
+  with a file path and a `handler` is about 15 times faster. The pages
+  are now read from the file and split into lines in C++. 0.2.0 read
+  them through an R connection that converted the text from UTF-8, which
+  took nearly all of the time. A file of 286 MB with 2.1 million records
+  takes 1.1 seconds instead of 17.5.
+- Reading a path page by page now behaves like reading it whole. An
+  error names the record by its number in the file and not within the
+  page; invalid UTF-8 gives “invalid JSON in record …” instead of an
+  error from the connection; and on Windows a Ctrl-Z byte no longer ends
+  the input without an error. In an R session that is not UTF-8, 0.2.0
+  stopped with “invalid input found on input connection” at the first
+  character that the session’s encoding lacks; such files are now read.
+- [`stream_in()`](https://ninohardt.github.io/glazelite/reference/stream_in.md)
+  has a new argument, `encoding`, for a file path that is not UTF-8,
+  such as `encoding = "latin1"`. R converts such a file while reading
+  it. For a connection, the encoding is given when the connection is
+  created.
+- [`stream_in()`](https://ninohardt.github.io/glazelite/reference/stream_in.md)
+  reports a `handler` that is not a function as such.
+- `tools/large-files.R` writes and reads files above 2 GiB and checks
+  that every value comes back unchanged. It is run by hand before a
+  release and is not part of the package checks, which cannot hold files
+  of that size.
+
 ## glazelite 0.2.0
+
+CRAN release: 2026-12-14
 
 ### Faster
 
