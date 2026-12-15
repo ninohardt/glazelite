@@ -1,7 +1,7 @@
 <!--
 Draft for 0.3.0, prepared 2026-12-15. Before the submission:
-  * fill in "Test environments" with the runs that were made on the final
-    tree (the entries marked TODO have not been run yet);
+  * fill in the win-builder line of "Test environments" from its result
+    mail (the other entries are runs of 2026-12-15 on this tree);
   * check "Reverse dependencies" against CRAN on that day;
   * check the dates and the NOTE text against the final check output.
 -->
@@ -48,11 +48,14 @@ faster `stream_in()` with a `handler`, and a new argument `encoding` of
 * Windows 10 x64, R 4.5.2 and R 4.6.2, Rtools45 (GCC 14.2.0), local
 * Ubuntu 24.04, R 4.5.1, GCC 13.3.0, local; also built with
   `-fsanitize=address,undefined`, all tests without a report
-* TODO win-builder, R-devel
-* TODO GitHub Actions: Ubuntu (R-devel, release, oldrel-1), macOS (arm64),
-  Windows
-* TODO R-hub Linux containers: gcc16, clang23, gcc-asan, clang-asan,
-  clang-ubsan, valgrind
+* TODO win-builder, R-devel (uploaded 2026-12-15, result not read yet)
+* GitHub Actions: Ubuntu (R-devel, release, oldrel-1; GCC 15.2.0), macOS
+  arm64 (R release, Apple clang 21.0.0), Windows (R release)
+* R-hub, R-devel: gcc15, gcc16, clang20, clang23 (with libc++),
+  ubuntu-clang, gcc-asan, clang-asan, clang-ubsan, valgrind, lto, nold,
+  nosuggests, donttest, windows, macos-arm64 (Apple clang 21.0.0). No
+  report from a sanitizer or from valgrind, and no compiler warning from
+  the package's sources.
 
 ## Systems without a C++23 compiler or without C++20 concepts
 
@@ -61,7 +64,8 @@ readers and writers, `glazelite_available()` returns `FALSE`, and every
 function that needs them stops with an explanatory error. This now also
 holds for the TOML and YAML functions; `tests/availability.R` checks each of
 them on such a build. The CRAN check page shows 0.2.0 with status OK on all
-macOS flavors.
+macOS flavors. R-hub's `c23` and `noremap` containers (clang 16, which
+rejects `-std=gnu++23`) build 0.3.0 in this way.
 
 ## Reverse dependencies
 
