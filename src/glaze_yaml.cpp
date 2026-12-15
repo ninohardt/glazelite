@@ -131,7 +131,11 @@ yaml_stream count_documents(const char* p, const char* const e) noexcept {
       begin_document();
     } else if (marker) {
       open = false;
-      lead = out.documents == 0 && !directive;
+      // Only a comment may follow the marker on its line; with anything else
+      // the line is left to Glaze, which rejects it.
+      const char* q = p + 3;
+      while (q < stop && (*q == ' ' || *q == '\t')) ++q;
+      lead = out.documents == 0 && !directive && (q == stop || *q == '#');
     } else if (!open) {
       // Outside a document: empty lines, comments and directives do not begin
       // one; anything else does.
