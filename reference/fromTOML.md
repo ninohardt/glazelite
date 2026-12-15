@@ -83,10 +83,10 @@ TOML has values that JSON lacks:
 An array of dates becomes a `Date` vector, and a key that holds a date
 in every table of an array of tables becomes a `Date` column. An array
 of arrays of dates becomes a list with one `Date` vector for each inner
-array, because a matrix cannot hold dates. An array that mixes dates
-with other strings, or dates with dates that have a time, holds them as
-strings, written as in the document. An integer outside the range of R's
-integers becomes a double, as in
+array, at any depth, because a matrix cannot hold dates. An array that
+mixes dates with other strings, or dates with dates that have a time,
+holds them as strings, written as in the document. An integer outside
+the range of R's integers becomes a double, as in
 [`fromJSON()`](https://ninohardt.github.io/glazelite/reference/fromJSON.md).
 
 The reader follows TOML 1.1. A key that is defined twice is an error, as
