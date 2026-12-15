@@ -25,6 +25,8 @@ Berry.
 * **Exact numbers.** Doubles are written with full round-trip precision.
 * **Strict input.** Truncated documents and trailing content are errors, not
   partial results.
+* **TOML and YAML.** From version 0.3.0 on, both are read and written with
+  the rules of `fromJSON()` and `toJSON()` (see [Other formats](#other-formats)).
 
 ## Installation
 
@@ -44,7 +46,7 @@ Building from source needs R 4.3.0 or later and a C++23 compiler; upstream
 Glaze currently tests with GCC 13+ and Clang 19+.
 
 Where the C++ compiler or standard library is too old for Glaze, the package
-installs but cannot read or write JSON, and `glazelite_available()` returns
+installs but cannot read or write, and `glazelite_available()` returns
 `FALSE`. This can affect CRAN binaries for Intel Macs and for the previous R
 release on Apple silicon. With a recent Xcode and SDK,
 try a source installation and check the result in a fresh R session with
@@ -290,10 +292,10 @@ positive whole number for `pagesize`. Embedded NUL bytes are errors.
 The final line may end without a newline.
 
 On Windows, glazelite 0.2.0 cannot read a file of 2 GiB or more and stops
-with "cannot read JSON file". The development version reads such files;
-writing them works in both. In the development version `stream_in()` with a
-file path and a handler is also about 15 times faster than in 0.2.0, close
-to reading the file whole.
+with "cannot read JSON file". Version 0.3.0 reads such files; writing them
+works in both. From 0.3.0 on, `stream_in()` with a file path and a handler
+is also about 15 times faster than in 0.2.0, close to reading the file
+whole.
 
 Files above 2 GiB are too large for the package checks. They are tested by
 hand before a release:
@@ -304,14 +306,11 @@ Rscript tools/large-files.R
 
 ## Other formats
 
-The released glazelite reads and writes JSON only. Work on other formats
-that Glaze can read and write has started with TOML and YAML. The aim is
-that standard R objects can be written and read back unchanged, as far as
-each format allows, with the same rules as for JSON. The discussion is in
-[issue 1](https://github.com/ninohardt/glazelite/issues/1).
-
-The development version on the branch `extra-format` reads and writes TOML
-and YAML.
+From version 0.3.0 on, glazelite also reads and writes TOML and YAML, two
+of the other formats that Glaze supports; 0.2.0 reads and writes JSON only.
+The aim is that standard R objects can be written and read back unchanged,
+as far as each format allows, with the same rules as for JSON. The
+discussion is in [issue 1](https://github.com/ninohardt/glazelite/issues/1).
 
 ### TOML
 
@@ -496,9 +495,11 @@ listed in `inst/COPYRIGHTS`.
 
 The bundled Glaze headers are pinned to commit
 `c5ed7ddc249a2c3d15ede60f985adf447aa11ed3` under `inst/include/glaze`. Only
-the headers needed for JSON are included, and pragmas that suppress compiler
-diagnostics are removed to comply with CRAN policy; `tools/vendor-glaze.R`
-reproduces both steps from a Glaze checkout.
+the headers needed for JSON, TOML and YAML are included, and pragmas that
+suppress compiler diagnostics are removed to comply with CRAN policy. The
+YAML reader carries two changes that upstream does not have; they are
+described in `inst/COPYRIGHTS` and kept as patches in `tools/glaze-patches`.
+`tools/vendor-glaze.R` reproduces all of this from a Glaze checkout.
 
 ## License
 

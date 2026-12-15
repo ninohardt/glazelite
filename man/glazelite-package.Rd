@@ -19,6 +19,9 @@ incremental, so a document may be larger than a single R string.
 (NDJSON) in batches.
 \item \code{\link[=prettify]{prettify()}}, \code{\link[=minify]{minify()}} and \code{\link[=validate]{validate()}} reformat and check JSON text,
 and \code{\link[=unbox]{unbox()}} marks single values that are written as scalars.
+\item \code{\link[=fromTOML]{fromTOML()}}, \code{\link[=toTOML]{toTOML()}}, \code{\link[=fromYAML]{fromYAML()}} and \code{\link[=toYAML]{toYAML()}} read and write
+TOML and YAML text with the same rules, and \code{\link[=readTOML]{readTOML()}}, \code{\link[=writeTOML]{writeTOML()}},
+\code{\link[=readYAML]{readYAML()}} and \code{\link[=writeYAML]{writeYAML()}} work on files.
 }
 }
 \section{Credits}{
@@ -34,7 +37,7 @@ projects. See the file \code{COPYRIGHTS} in the installed package for details.
 
 Glaze needs a C++23 compiler and a C++ standard library with the C++20
 concepts. Where the package is built without them, it installs but cannot
-read or write JSON; see \code{\link[=glazelite_available]{glazelite_available()}}.
+read or write JSON, TOML or YAML; see \code{\link[=glazelite_available]{glazelite_available()}}.
 }
 
 \seealso{

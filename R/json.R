@@ -289,7 +289,7 @@ unbox <- function(x) {
 .require_backend <- function() {
   if (!glazelite_available()) {
     stop("glazelite cannot be used on this system because it was built ",
-         "without a JSON reader or writer. See ?glazelite_available.",
+         "without its readers and writers. See ?glazelite_available.",
          call. = FALSE)
   }
 }
