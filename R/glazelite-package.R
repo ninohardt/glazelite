@@ -1,8 +1,9 @@
-#' glazelite: Fast JSON Reading and Writing with the Glaze C++ Library
+#' glazelite: Fast JSON, Plus TOML and YAML, with the Glaze C++ Library
 #'
-#' glazelite reads and writes JSON using the header-only C++ library
-#' [Glaze](https://github.com/stephenberry/glaze) by Stephen Berry. It offers a
-#' subset of the 'jsonlite' interface:
+#' glazelite brings the header-only C++ library
+#' [Glaze](https://github.com/stephenberry/glaze) by Stephen Berry to R. Its
+#' focus is JSON, for which it offers a subset of the 'jsonlite' interface.
+#' TOML and YAML are the first of the other formats that Glaze supports:
 #'
 #' * [toJSON()] and [fromJSON()] convert between R objects and JSON text.
 #' * [write_json()] and [read_json()] work directly on files. Writing is

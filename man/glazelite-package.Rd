@@ -4,11 +4,12 @@
 \name{glazelite-package}
 \alias{glazelite}
 \alias{glazelite-package}
-\title{glazelite: Fast JSON Reading and Writing with the Glaze C++ Library}
+\title{glazelite: Fast JSON, Plus TOML and YAML, with the Glaze C++ Library}
 \description{
-glazelite reads and writes JSON using the header-only C++ library
-\href{https://github.com/stephenberry/glaze}{Glaze} by Stephen Berry. It offers a
-subset of the 'jsonlite' interface:
+glazelite brings the header-only C++ library
+\href{https://github.com/stephenberry/glaze}{Glaze} by Stephen Berry to R. Its
+focus is JSON, for which it offers a subset of the 'jsonlite' interface.
+TOML and YAML are the first of the other formats that Glaze supports:
 }
 \details{
 \itemize{

@@ -1,6 +1,6 @@
 Package: glazelite
 Type: Package
-Title: Fast JSON Reading and Writing with the 'Glaze' C++ Library
+Title: Fast JSON, Plus TOML and YAML, with the 'Glaze' C++ Library
 Version: 0.3.0
 Authors@R: c(
     person("Nino", "Hardt", role = c("aut", "cre", "cph"),

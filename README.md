@@ -5,8 +5,9 @@
 [![R-CMD-check](https://github.com/ninohardt/glazelite/actions/workflows/R-CMD-check.yaml/badge.svg)](https://github.com/ninohardt/glazelite/actions/workflows/R-CMD-check.yaml)
 <!-- badges: end -->
 
-Fast JSON reading and writing for R, built on the
-[Glaze](https://github.com/stephenberry/glaze) C++ library.
+The [Glaze](https://github.com/stephenberry/glaze) C++ library for R: fast
+JSON reading and writing first, with growing support for the other formats
+that Glaze handles (TOML and YAML so far).
 
 glazelite offers the familiar `toJSON()` / `fromJSON()` interface of
 [jsonlite](https://CRAN.R-project.org/package=jsonlite) for the common cases,
