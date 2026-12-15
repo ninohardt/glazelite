@@ -5,18 +5,18 @@ build systems do not have them: the binary packages that CRAN builds for
 Intel Macs use the macOS 11 SDK, whose standard library is too old, and a
 compiler can be too old to accept the option with which R selects C++23.
 On such a system the package still installs, so that packages and scripts
-that merely mention it keep working, but it contains no JSON reader or
-writer. Every function that needs them, such as toJSON() and
-fromJSON(), then stops with an error that says so, and a message is shown
+that merely mention it keep working, but it contains no reader or writer
+for JSON, TOML or YAML. Every function that needs them, such as toJSON()
+and fromJSON(), then stops with an error that says so, and a message is shown
 when the package is attached."><meta property="og:description" content="glazelite is built on the 'Glaze' C++ library, which needs a C++23
 compiler and a C++ standard library that provides the C++20 concepts. Some
 build systems do not have them: the binary packages that CRAN builds for
 Intel Macs use the macOS 11 SDK, whose standard library is too old, and a
 compiler can be too old to accept the option with which R selects C++23.
 On such a system the package still installs, so that packages and scripts
-that merely mention it keep working, but it contains no JSON reader or
-writer. Every function that needs them, such as toJSON() and
-fromJSON(), then stops with an error that says so, and a message is shown
+that merely mention it keep working, but it contains no reader or writer
+for JSON, TOML or YAML. Every function that needs them, such as toJSON()
+and fromJSON(), then stops with an error that says so, and a message is shown
 when the package is attached."><meta property="og:image" content="https://ninohardt.github.io/glazelite/logo.png"></head><body>
     <a href="#main" class="visually-hidden-focusable">Skip to contents</a>
 
@@ -25,7 +25,7 @@ when the package is attached."><meta property="og:image" content="https://ninoha
 
     <a class="navbar-brand me-2" href="../index.html">glazelite</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.2.0.9000</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.3.0</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -63,9 +63,9 @@ build systems do not have them: the binary packages that CRAN builds for
 Intel Macs use the macOS 11 SDK, whose standard library is too old, and a
 compiler can be too old to accept the option with which R selects C++23.
 On such a system the package still installs, so that packages and scripts
-that merely mention it keep working, but it contains no JSON reader or
-writer. Every function that needs them, such as <code><a href="toJSON.html">toJSON()</a></code> and
-<code><a href="fromJSON.html">fromJSON()</a></code>, then stops with an error that says so, and a message is shown
+that merely mention it keep working, but it contains no reader or writer
+for JSON, TOML or YAML. Every function that needs them, such as <code><a href="toJSON.html">toJSON()</a></code>
+and <code><a href="fromJSON.html">fromJSON()</a></code>, then stops with an error that says so, and a message is shown
 when the package is attached.</p>
     </div>
 
@@ -76,8 +76,8 @@ when the package is attached.</p>
 
     <div class="section level2">
     <h2 id="value">Value<a class="anchor" aria-label="anchor" href="#value"></a></h2>
-    <p><code>TRUE</code> if the package can read and write JSON, <code>FALSE</code> if it was
-built without that ability.</p>
+    <p><code>TRUE</code> if the package can read and write, <code>FALSE</code> if it was built
+without that ability.</p>
     </div>
     <div class="section level2">
     <h2 id="details">Details<a class="anchor" aria-label="anchor" href="#details"></a></h2>

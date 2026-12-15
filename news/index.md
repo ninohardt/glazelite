@@ -1,6 +1,8 @@
 # Changelog
 
-## glazelite (development version)
+## glazelite 0.3.0
+
+### Fixed
 
 - On Windows,
   [`read_json()`](https://ninohardt.github.io/glazelite/reference/read_json.md),
@@ -11,12 +13,107 @@
   with the error “cannot read JSON file”, because it asked for the whole
   file in one read, which Windows refuses above 2^31 - 1 bytes. Files
   are now read in pieces of 64 MiB. Writing was not affected.
+- Numbers are written with a decimal point whatever the locale. With a
+  `digits` argument, some numbers got the decimal separator of the
+  session’s locale for numbers (`LC_NUMERIC`): those of 2^31 or more,
+  those of 0.00001 or less, and all of them with `digits = I(n)` or
+  `digits` of 10 or more. Under a locale with a decimal comma that gave
+  `1,23e-07`, which is two numbers in JSON. R starts with the “C” locale
+  for numbers, so only sessions in which
+  [`Sys.setlocale()`](https://rdrr.io/r/base/locales.html) or a loaded
+  library had changed it were affected. Without `digits`, numbers were
+  always written correctly.
+
+### TOML and YAML
+
+- New:
+  [`fromTOML()`](https://ninohardt.github.io/glazelite/reference/fromTOML.md)
+  reads TOML text and
+  [`readTOML()`](https://ninohardt.github.io/glazelite/reference/fromTOML.md)
+  reads a TOML file. A document gives the R object that
+  [`fromJSON()`](https://ninohardt.github.io/glazelite/reference/fromJSON.md)
+  gives for the same data, with the same arguments. Dates become `Date`,
+  dates with a time become `POSIXct` in UTC, and `inf` and `nan` become
+  `Inf` and `NaN`. The reader follows TOML 1.1. It is tested against the
+  public `toml-test` suite, which `tools/toml-test.R` runs by hand: all
+  invalid documents are rejected, and all valid ones are read as
+  expected except those with the character U+0000, which R strings
+  cannot hold.
+- New:
+  [`toTOML()`](https://ninohardt.github.io/glazelite/reference/toTOML.md)
+  writes an R object as TOML text and
+  [`writeTOML()`](https://ninohardt.github.io/glazelite/reference/toTOML.md)
+  writes it to a file. A named list is a table, a data frame an array of
+  tables, and the other rules are those of
+  [`toJSON()`](https://ninohardt.github.io/glazelite/reference/toJSON.md).
+  `Date` and `POSIXct` are written as TOML dates and times, `Inf` and
+  `NaN` as `inf` and `nan`. With `layout = "ordered"`, the default, the
+  members of a list keep their order: a table is written as a section
+  (`[name]`) where no plain value follows it, and with dotted keys where
+  one does, and a list of vectors, matrices, data frames and dates is
+  read back by
+  [`fromTOML()`](https://ninohardt.github.io/glazelite/reference/fromTOML.md)
+  as it was. With `layout = "sections"` every table is a section and the
+  plain values of each table are written before its sections. `NA` and
+  `NULL` are left out of the row of a data frame and are an error
+  anywhere else, because TOML has no missing value. Unlike in
+  [`toJSON()`](https://ninohardt.github.io/glazelite/reference/toJSON.md),
+  `auto_unbox` is `TRUE` by default.
+- New:
+  [`fromYAML()`](https://ninohardt.github.io/glazelite/reference/fromYAML.md)
+  reads YAML text and
+  [`readYAML()`](https://ninohardt.github.io/glazelite/reference/fromYAML.md)
+  reads a YAML file. A document gives the R object that
+  [`fromJSON()`](https://ninohardt.github.io/glazelite/reference/fromJSON.md)
+  gives for the same data, with the same arguments, so a sequence of
+  mappings is a data frame. Plain values follow YAML 1.2: `yes`, `no`,
+  `on` and `off` are strings, and dates stay strings. Anchors and
+  aliases are resolved. Text with several documents is an error. A key
+  that a mapping gives more than once keeps its last value, as in
+  [`fromJSON()`](https://ninohardt.github.io/glazelite/reference/fromJSON.md),
+  and gives a warning. The reader is the one of ‘Glaze’, with two
+  changes that upstream does not have: a value such as `30 days` or
+  `1,000` is read as a string instead of being an error (an upstream
+  pull request that is not merged yet), and the content below an anchor
+  that stands alone on its line is read as the value of that anchor. It
+  is tested against the public `yaml-test-suite`, which
+  `tools/yaml-test.R` runs by hand: all 94 invalid documents are
+  rejected, all 256 valid documents that have a JSON form are read as
+  expected, and every document that is read is written by
+  [`toYAML()`](https://ninohardt.github.io/glazelite/reference/toYAML.md)
+  and read back the same.
+- New:
+  [`toYAML()`](https://ninohardt.github.io/glazelite/reference/toYAML.md)
+  writes an R object as YAML text and
+  [`writeYAML()`](https://ninohardt.github.io/glazelite/reference/toYAML.md)
+  writes it to a file, with the rules of
+  [`toJSON()`](https://ninohardt.github.io/glazelite/reference/toJSON.md):
+  a named list is a mapping, a data frame a sequence of mappings, a
+  matrix a sequence of sequences. A mapping is written as a block, a
+  vector on one line (`[1, 2, 3]`) and any other sequence as a block. A
+  string is in quotes wherever a YAML reader could take it for something
+  else, also a reader of YAML 1.1 such as the ‘yaml’ package or
+  ‘PyYAML’: `"yes"`, `"no"`, `"null"`, `"1e3"`, `"2026-12-14"`. `Inf`
+  and `NaN` are written as `.inf` and `.nan`, `NA` and `NULL` as `null`,
+  and a `Date` or a `POSIXct` as a date or a time without quotes.
+  [`fromYAML()`](https://ninohardt.github.io/glazelite/reference/fromYAML.md)
+  reads vectors, matrices, data frames and lists of them back as they
+  were; dates and times come back as strings, because YAML 1.2 has no
+  type for them. Unlike in
+  [`toJSON()`](https://ninohardt.github.io/glazelite/reference/toJSON.md),
+  `auto_unbox` is `TRUE` by default.
+
+### Faster
+
 - [`stream_in()`](https://ninohardt.github.io/glazelite/reference/stream_in.md)
   with a file path and a `handler` is about 15 times faster. The pages
   are now read from the file and split into lines in C++. 0.2.0 read
   them through an R connection that converted the text from UTF-8, which
   took nearly all of the time. A file of 286 MB with 2.1 million records
   takes 1.1 seconds instead of 17.5.
+
+### Changed
+
 - Reading a path page by page now behaves like reading it whole. An
   error names the record by its number in the file and not within the
   page; invalid UTF-8 gives “invalid JSON in record …” instead of an
@@ -31,6 +128,9 @@
   created.
 - [`stream_in()`](https://ninohardt.github.io/glazelite/reference/stream_in.md)
   reports a `handler` that is not a function as such.
+
+### Tests
+
 - `tools/large-files.R` writes and reads files above 2 GiB and checks
   that every value comes back unchanged. It is run by hand before a
   release and is not part of the package checks, which cannot hold files

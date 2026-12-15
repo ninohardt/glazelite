@@ -7,8 +7,8 @@ builds for Intel Macs use the macOS 11 SDK, whose standard library is
 too old, and a compiler can be too old to accept the option with which R
 selects C++23. On such a system the package still installs, so that
 packages and scripts that merely mention it keep working, but it
-contains no JSON reader or writer. Every function that needs them, such
-as
+contains no reader or writer for JSON, TOML or YAML. Every function that
+needs them, such as
 [`toJSON()`](https://ninohardt.github.io/glazelite/reference/toJSON.md)
 and
 [`fromJSON()`](https://ninohardt.github.io/glazelite/reference/fromJSON.md),
@@ -23,7 +23,7 @@ glazelite_available()
 
 ## Value
 
-`TRUE` if the package can read and write JSON, `FALSE` if it was built
+`TRUE` if the package can read and write, `FALSE` if it was built
 without that ability.
 
 ## Details

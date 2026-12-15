@@ -29,6 +29,28 @@ One record per line, in batches.
 - [`stream_in()`](https://ninohardt.github.io/glazelite/reference/stream_in.md)
   : Read newline-delimited JSON in pages
 
+## Read and write TOML
+
+TOML text and files, with the rules of fromJSON() and toJSON().
+
+- [`fromTOML()`](https://ninohardt.github.io/glazelite/reference/fromTOML.md)
+  [`readTOML()`](https://ninohardt.github.io/glazelite/reference/fromTOML.md)
+  : Read TOML
+- [`toTOML()`](https://ninohardt.github.io/glazelite/reference/toTOML.md)
+  [`writeTOML()`](https://ninohardt.github.io/glazelite/reference/toTOML.md)
+  : Write TOML
+
+## Read and write YAML
+
+YAML text and files, with the rules of fromJSON() and toJSON().
+
+- [`fromYAML()`](https://ninohardt.github.io/glazelite/reference/fromYAML.md)
+  [`readYAML()`](https://ninohardt.github.io/glazelite/reference/fromYAML.md)
+  : Read YAML
+- [`toYAML()`](https://ninohardt.github.io/glazelite/reference/toYAML.md)
+  [`writeYAML()`](https://ninohardt.github.io/glazelite/reference/toYAML.md)
+  : Write YAML
+
 ## Reformat and check JSON text
 
 - [`prettify()`](https://ninohardt.github.io/glazelite/reference/prettify.md)
@@ -40,6 +62,6 @@ One record per line, in batches.
 
 - [`glazelite`](https://ninohardt.github.io/glazelite/reference/glazelite-package.md)
   [`glazelite-package`](https://ninohardt.github.io/glazelite/reference/glazelite-package.md)
-  : glazelite: Fast JSON Reading and Writing with the Glaze C++ Library
+  : glazelite: Fast JSON, Plus TOML and YAML, with the Glaze C++ Library
 - [`glazelite_available()`](https://ninohardt.github.io/glazelite/reference/glazelite_available.md)
   : Is glazelite usable on this system?

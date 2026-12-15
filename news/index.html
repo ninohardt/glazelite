@@ -7,7 +7,7 @@
 
     <a class="navbar-brand me-2" href="../index.html">glazelite</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.2.0.9000</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.3.0</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -38,18 +38,38 @@
     </div>
 
     <div class="section level2">
-<h2 class="pkg-version" data-toc-text="development version" id="glazelite-development-version">glazelite (development version)<a class="anchor" aria-label="anchor" href="#glazelite-development-version"></a></h2>
+<h2 class="pkg-version" data-toc-text="0.3.0" id="glazelite-030">glazelite 0.3.0<a class="anchor" aria-label="anchor" href="#glazelite-030"></a></h2>
+<div class="section level3">
+<h3 id="fixed-0-3-0">Fixed<a class="anchor" aria-label="anchor" href="#fixed-0-3-0"></a></h3>
 <ul><li>On Windows, <code><a href="../reference/read_json.html">read_json()</a></code>, <code><a href="../reference/fromJSON.html">fromJSON()</a></code> with a file path and <code><a href="../reference/stream_in.html">stream_in()</a></code> with a file path can read files of 2 GiB and more. 0.2.0 stopped there with the error “cannot read JSON file”, because it asked for the whole file in one read, which Windows refuses above 2^31 - 1 bytes. Files are now read in pieces of 64 MiB. Writing was not affected.</li>
-<li>
+<li>Numbers are written with a decimal point whatever the locale. With a <code>digits</code> argument, some numbers got the decimal separator of the session’s locale for numbers (<code>LC_NUMERIC</code>): those of 2^31 or more, those of 0.00001 or less, and all of them with <code>digits = I(n)</code> or <code>digits</code> of 10 or more. Under a locale with a decimal comma that gave <code>1,23e-07</code>, which is two numbers in JSON. R starts with the “C” locale for numbers, so only sessions in which <code><a href="https://rdrr.io/r/base/locales.html" class="external-link">Sys.setlocale()</a></code> or a loaded library had changed it were affected. Without <code>digits</code>, numbers were always written correctly.</li>
+</ul></div>
+<div class="section level3">
+<h3 id="toml-and-yaml-0-3-0">TOML and YAML<a class="anchor" aria-label="anchor" href="#toml-and-yaml-0-3-0"></a></h3>
+<ul><li>New: <code><a href="../reference/fromTOML.html">fromTOML()</a></code> reads TOML text and <code><a href="../reference/fromTOML.html">readTOML()</a></code> reads a TOML file. A document gives the R object that <code><a href="../reference/fromJSON.html">fromJSON()</a></code> gives for the same data, with the same arguments. Dates become <code>Date</code>, dates with a time become <code>POSIXct</code> in UTC, and <code>inf</code> and <code>nan</code> become <code>Inf</code> and <code>NaN</code>. The reader follows TOML 1.1. It is tested against the public <code>toml-test</code> suite, which <code>tools/toml-test.R</code> runs by hand: all invalid documents are rejected, and all valid ones are read as expected except those with the character U+0000, which R strings cannot hold.</li>
+<li>New: <code><a href="../reference/toTOML.html">toTOML()</a></code> writes an R object as TOML text and <code><a href="../reference/toTOML.html">writeTOML()</a></code> writes it to a file. A named list is a table, a data frame an array of tables, and the other rules are those of <code><a href="../reference/toJSON.html">toJSON()</a></code>. <code>Date</code> and <code>POSIXct</code> are written as TOML dates and times, <code>Inf</code> and <code>NaN</code> as <code>inf</code> and <code>nan</code>. With <code>layout = "ordered"</code>, the default, the members of a list keep their order: a table is written as a section (<code>[name]</code>) where no plain value follows it, and with dotted keys where one does, and a list of vectors, matrices, data frames and dates is read back by <code><a href="../reference/fromTOML.html">fromTOML()</a></code> as it was. With <code>layout = "sections"</code> every table is a section and the plain values of each table are written before its sections. <code>NA</code> and <code>NULL</code> are left out of the row of a data frame and are an error anywhere else, because TOML has no missing value. Unlike in <code><a href="../reference/toJSON.html">toJSON()</a></code>, <code>auto_unbox</code> is <code>TRUE</code> by default.</li>
+<li>New: <code><a href="../reference/fromYAML.html">fromYAML()</a></code> reads YAML text and <code><a href="../reference/fromYAML.html">readYAML()</a></code> reads a YAML file. A document gives the R object that <code><a href="../reference/fromJSON.html">fromJSON()</a></code> gives for the same data, with the same arguments, so a sequence of mappings is a data frame. Plain values follow YAML 1.2: <code>yes</code>, <code>no</code>, <code>on</code> and <code>off</code> are strings, and dates stay strings. Anchors and aliases are resolved. Text with several documents is an error. A key that a mapping gives more than once keeps its last value, as in <code><a href="../reference/fromJSON.html">fromJSON()</a></code>, and gives a warning. The reader is the one of ‘Glaze’, with two changes that upstream does not have: a value such as <code>30 days</code> or <code>1,000</code> is read as a string instead of being an error (an upstream pull request that is not merged yet), and the content below an anchor that stands alone on its line is read as the value of that anchor. It is tested against the public <code>yaml-test-suite</code>, which <code>tools/yaml-test.R</code> runs by hand: all 94 invalid documents are rejected, all 256 valid documents that have a JSON form are read as expected, and every document that is read is written by <code><a href="../reference/toYAML.html">toYAML()</a></code> and read back the same.</li>
+<li>New: <code><a href="../reference/toYAML.html">toYAML()</a></code> writes an R object as YAML text and <code><a href="../reference/toYAML.html">writeYAML()</a></code> writes it to a file, with the rules of <code><a href="../reference/toJSON.html">toJSON()</a></code>: a named list is a mapping, a data frame a sequence of mappings, a matrix a sequence of sequences. A mapping is written as a block, a vector on one line (<code>[1, 2, 3]</code>) and any other sequence as a block. A string is in quotes wherever a YAML reader could take it for something else, also a reader of YAML 1.1 such as the ‘yaml’ package or ‘PyYAML’: <code>"yes"</code>, <code>"no"</code>, <code>"null"</code>, <code>"1e3"</code>, <code>"2026-12-14"</code>. <code>Inf</code> and <code>NaN</code> are written as <code>.inf</code> and <code>.nan</code>, <code>NA</code> and <code>NULL</code> as <code>null</code>, and a <code>Date</code> or a <code>POSIXct</code> as a date or a time without quotes. <code><a href="../reference/fromYAML.html">fromYAML()</a></code> reads vectors, matrices, data frames and lists of them back as they were; dates and times come back as strings, because YAML 1.2 has no type for them. Unlike in <code><a href="../reference/toJSON.html">toJSON()</a></code>, <code>auto_unbox</code> is <code>TRUE</code> by default.</li>
+</ul></div>
+<div class="section level3">
+<h3 id="faster-0-3-0">Faster<a class="anchor" aria-label="anchor" href="#faster-0-3-0"></a></h3>
+<ul><li>
 <code><a href="../reference/stream_in.html">stream_in()</a></code> with a file path and a <code>handler</code> is about 15 times faster. The pages are now read from the file and split into lines in C++. 0.2.0 read them through an R connection that converted the text from UTF-8, which took nearly all of the time. A file of 286 MB with 2.1 million records takes 1.1 seconds instead of 17.5.</li>
-<li>Reading a path page by page now behaves like reading it whole. An error names the record by its number in the file and not within the page; invalid UTF-8 gives “invalid JSON in record …” instead of an error from the connection; and on Windows a Ctrl-Z byte no longer ends the input without an error. In an R session that is not UTF-8, 0.2.0 stopped with “invalid input found on input connection” at the first character that the session’s encoding lacks; such files are now read.</li>
+</ul></div>
+<div class="section level3">
+<h3 id="changed-0-3-0">Changed<a class="anchor" aria-label="anchor" href="#changed-0-3-0"></a></h3>
+<ul><li>Reading a path page by page now behaves like reading it whole. An error names the record by its number in the file and not within the page; invalid UTF-8 gives “invalid JSON in record …” instead of an error from the connection; and on Windows a Ctrl-Z byte no longer ends the input without an error. In an R session that is not UTF-8, 0.2.0 stopped with “invalid input found on input connection” at the first character that the session’s encoding lacks; such files are now read.</li>
 <li>
 <code><a href="../reference/stream_in.html">stream_in()</a></code> has a new argument, <code>encoding</code>, for a file path that is not UTF-8, such as <code>encoding = "latin1"</code>. R converts such a file while reading it. For a connection, the encoding is given when the connection is created.</li>
 <li>
 <code><a href="../reference/stream_in.html">stream_in()</a></code> reports a <code>handler</code> that is not a function as such.</li>
-<li>
+</ul></div>
+<div class="section level3">
+<h3 id="tests-0-3-0">Tests<a class="anchor" aria-label="anchor" href="#tests-0-3-0"></a></h3>
+<ul><li>
 <code>tools/large-files.R</code> writes and reads files above 2 GiB and checks that every value comes back unchanged. It is run by hand before a release and is not part of the package checks, which cannot hold files of that size.</li>
 </ul></div>
+</div>
     <div class="section level2">
 <h2 class="pkg-version" data-toc-text="0.2.0" id="glazelite-020">glazelite 0.2.0<a class="anchor" aria-label="anchor" href="#glazelite-020"></a></h2><p class="text-muted">CRAN release: 2026-12-14</p>
 <div class="section level3">

@@ -29,14 +29,14 @@
 Source:
 [`DESCRIPTION`](https://github.com/ninohardt/glazelite/blob/main/DESCRIPTION)
 
-Hardt N (2026). *glazelite: Fast JSON Reading and Writing with the
-'Glaze' C++ Library*. R package version 0.2.0.9000,
+Hardt N (2026). *glazelite: Fast JSON, Plus TOML and YAML, with the
+'Glaze' C++ Library*. R package version 0.3.0,
 <https://ninohardt.github.io/glazelite/>.
 
     @Manual{,
-      title = {glazelite: Fast JSON Reading and Writing with the 'Glaze' C++ Library},
+      title = {glazelite: Fast JSON, Plus TOML and YAML, with the 'Glaze' C++ Library},
       author = {Nino Hardt},
       year = {2026},
-      note = {R package version 0.2.0.9000},
+      note = {R package version 0.3.0},
       url = {https://ninohardt.github.io/glazelite/},
     }

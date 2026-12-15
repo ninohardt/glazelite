@@ -1,7 +1,8 @@
 # glazelite
 
-Fast JSON reading and writing for R, built on the
-[Glaze](https://github.com/stephenberry/glaze) C++ library.
+The [Glaze](https://github.com/stephenberry/glaze) C++ library for R:
+fast JSON reading and writing first, with growing support for the other
+formats that Glaze handles (TOML and YAML so far).
 
 glazelite offers the familiar
 [`toJSON()`](https://ninohardt.github.io/glazelite/reference/toJSON.md)
@@ -27,6 +28,12 @@ C++23 library by Stephen Berry.
 - **Exact numbers.** Doubles are written with full round-trip precision.
 - **Strict input.** Truncated documents and trailing content are errors,
   not partial results.
+- **TOML and YAML.** From version 0.3.0 on, both are read and written
+  with the rules of
+  [`fromJSON()`](https://ninohardt.github.io/glazelite/reference/fromJSON.md)
+  and
+  [`toJSON()`](https://ninohardt.github.io/glazelite/reference/toJSON.md)
+  (see [Other formats](#other-formats)).
 
 ## Installation
 
@@ -46,7 +53,7 @@ Building from source needs R 4.3.0 or later and a C++23 compiler;
 upstream Glaze currently tests with GCC 13+ and Clang 19+.
 
 Where the C++ compiler or standard library is too old for Glaze, the
-package installs but cannot read or write JSON, and
+package installs but cannot read or write, and
 [`glazelite_available()`](https://ninohardt.github.io/glazelite/reference/glazelite_available.md)
 returns `FALSE`. This can affect CRAN binaries for Intel Macs and for
 the previous R release on Apple silicon. With a recent Xcode and SDK,
@@ -332,8 +339,8 @@ with a handler and a positive whole number for `pagesize`. Embedded NUL
 bytes are errors. The final line may end without a newline.
 
 On Windows, glazelite 0.2.0 cannot read a file of 2 GiB or more and
-stops with “cannot read JSON file”. The development version reads such
-files; writing them works in both. In the development version
+stops with “cannot read JSON file”. Version 0.3.0 reads such files;
+writing them works in both. From 0.3.0 on,
 [`stream_in()`](https://ninohardt.github.io/glazelite/reference/stream_in.md)
 with a file path and a handler is also about 15 times faster than in
 0.2.0, close to reading the file whole.
@@ -347,12 +354,218 @@ Rscript tools/large-files.R
 
 ## Other formats
 
-glazelite reads and writes JSON only. Preliminary work has started on
-supporting other formats that Glaze can read and write, beginning with
-TOML and YAML. Nothing is implemented yet. The aim is that standard R
-objects can be written and read back unchanged, as far as each format
-allows, with the same rules as for JSON. The discussion is in [issue
+From version 0.3.0 on, glazelite also reads and writes TOML and YAML,
+two of the other formats that Glaze supports; 0.2.0 reads and writes
+JSON only. The aim is that standard R objects can be written and read
+back unchanged, as far as each format allows, with the same rules as for
+JSON. The discussion is in [issue
 1](https://github.com/ninohardt/glazelite/issues/1).
+
+### TOML
+
+``` r
+
+fromTOML('
+released = 2026-12-14
+
+[[user]]
+name = "Ann"
+admin = true
+
+[[user]]
+name = "Bob"
+admin = false
+')
+#> $released
+#> [1] "2026-12-14"
+#>
+#> $user
+#>   name admin
+#> 1  Ann  TRUE
+#> 2  Bob FALSE
+```
+
+[`fromTOML()`](https://ninohardt.github.io/glazelite/reference/fromTOML.md)
+takes text and
+[`readTOML()`](https://ninohardt.github.io/glazelite/reference/fromTOML.md)
+a file. The result is what
+[`fromJSON()`](https://ninohardt.github.io/glazelite/reference/fromJSON.md)
+returns for the same data, with the same arguments. A TOML date becomes
+a `Date`, a date with a time a `POSIXct` in UTC, and `inf` and `nan`
+become `Inf` and `NaN`. The reader follows TOML 1.1. Of the 720 tests of
+the public [toml-test](https://github.com/toml-lang/toml-test) suite it
+rejects all 502 invalid documents and reads 214 of the 218 valid ones as
+expected; the other 4 contain the character U+0000, which R strings
+cannot hold, and are an error. Three more differences come from R’s
+types: an integer outside R’s integer range is a double, a time of day
+alone is a string, and a date with a time and no offset is read as UTC.
+
+[`toTOML()`](https://ninohardt.github.io/glazelite/reference/toTOML.md)
+gives text and
+[`writeTOML()`](https://ninohardt.github.io/glazelite/reference/toTOML.md)
+writes a file:
+
+``` r
+
+config <- list(
+  title = "Example",
+  released = as.Date("2026-12-14"),
+  server = list(host = "localhost", ports = c(8001L, 8002L)),
+  user = data.frame(name = c("Ann", "Bob"), admin = c(TRUE, FALSE))
+)
+toTOML(config)
+#> title = "Example"
+#> released = 2026-12-14
+#>
+#> [server]
+#> host = "localhost"
+#> ports = [8001, 8002]
+#>
+#> [[user]]
+#> name = "Ann"
+#> admin = true
+#>
+#> [[user]]
+#> name = "Bob"
+#> admin = false
+
+identical(fromTOML(toTOML(config)), config)
+#> [1] TRUE
+```
+
+An object means for TOML what it means for
+[`toJSON()`](https://ninohardt.github.io/glazelite/reference/toJSON.md):
+a named list is a table, a data frame an array of tables, a matrix an
+array of arrays. TOML has no place for a plain value after a section,
+and the argument `layout` says what happens to a table that a plain
+value follows. With `"ordered"`, the default, the members of a list keep
+their order and such a table is written with dotted keys
+(`server.host = "localhost"`), so that the list is read back as it was.
+With `"sections"` every table is a section and the plain values of each
+table are written first. TOML has no missing value either: a missing
+cell of a data frame is left out of its row and read back as missing,
+and `NA` or `NULL` anywhere else is an error. Each of the 214 valid
+documents of the toml-test suite that
+[`fromTOML()`](https://ninohardt.github.io/glazelite/reference/fromTOML.md)
+reads is written and read back unchanged when it is read as a list
+(`simplifyVector = FALSE`). With the default arguments 213 are: in one,
+a list of single values is written like a vector and comes back as a
+vector.
+
+### YAML
+
+``` r
+
+fromYAML("
+title: Example
+answer: yes
+expires: 30 days
+users:
+  - name: Ann
+    admin: true
+  - name: Bob
+    admin: false
+")
+#> $title
+#> [1] "Example"
+#>
+#> $answer
+#> [1] "yes"
+#>
+#> $expires
+#> [1] "30 days"
+#>
+#> $users
+#>   name admin
+#> 1  Ann  TRUE
+#> 2  Bob FALSE
+```
+
+[`fromYAML()`](https://ninohardt.github.io/glazelite/reference/fromYAML.md)
+takes text and
+[`readYAML()`](https://ninohardt.github.io/glazelite/reference/fromYAML.md)
+a file. The result is what
+[`fromJSON()`](https://ninohardt.github.io/glazelite/reference/fromJSON.md)
+returns for the same data, with the same arguments. Plain values follow
+YAML 1.2, so `yes`, `no`, `on` and `off` are strings and not logical
+values as in YAML 1.1, a key `y` stays `y`, and `1e3` is a number. Dates
+stay strings, because YAML 1.2 has no type for them. Anchors and aliases
+are resolved. Text that holds several documents is an error, and a key
+that a mapping gives more than once keeps its last value, as in
+[`fromJSON()`](https://ninohardt.github.io/glazelite/reference/fromJSON.md),
+with a warning that names it.
+
+The reader is Glaze’s, with two changes that Glaze does not have: a
+value that starts like a number and goes on, such as `30 days` or
+`1,000`, is a string and not a syntax error (a pull request that Glaze
+has not merged yet), and the content below an anchor that stands alone
+on its line is read as the value of that anchor. Of the 402 tests of the
+public [yaml-test-suite](https://github.com/yaml/yaml-test-suite) it
+rejects all 94 invalid documents and reads all 256 valid documents that
+have a JSON form as expected; the 18 valid streams of several documents
+are the error described above. Mappings and sequences can be nested 64
+levels deep.
+
+``` r
+
+config <- list(
+  title = "Example",
+  answer = "yes",
+  server = list(host = "localhost", ports = c(8001L, 8002L)),
+  users = data.frame(name = c("Ann", "Bob"), admin = c(TRUE, FALSE))
+)
+toYAML(config)
+#> title: Example
+#> answer: "yes"
+#> server:
+#>   host: localhost
+#>   ports: [8001, 8002]
+#> users:
+#>   - name: Ann
+#>     admin: true
+#>   - name: Bob
+#>     admin: false
+
+identical(fromYAML(toYAML(config)), config)
+#> [1] TRUE
+```
+
+[`toYAML()`](https://ninohardt.github.io/glazelite/reference/toYAML.md)
+returns text and
+[`writeYAML()`](https://ninohardt.github.io/glazelite/reference/toYAML.md)
+writes a file. An object means for YAML what it means for
+[`toJSON()`](https://ninohardt.github.io/glazelite/reference/toJSON.md):
+a named list is a mapping, a data frame a sequence of mappings, a matrix
+a sequence of sequences. The layout follows from the kind of each value:
+a mapping is a block, a vector is one line, and any other sequence is a
+block.
+
+A string is put in quotes wherever some YAML reader could take it for
+something else. That includes the words and forms that readers of YAML
+1.1, such as the yaml package and PyYAML, turn into logical values,
+numbers and dates: `"yes"`, `"no"`, `"on"`, `"null"`, `"1e3"`,
+`"2026-12-14"`. A file written by
+[`writeYAML()`](https://ninohardt.github.io/glazelite/reference/toYAML.md)
+therefore reads the same there as in
+[`fromYAML()`](https://ninohardt.github.io/glazelite/reference/fromYAML.md).
+`Inf`, `-Inf` and `NaN` are written as `.inf`, `-.inf` and `.nan`, and
+`NA` and `NULL` as `null`, also in the rows of a data frame. A `Date`
+and a `POSIXct` are written as a date and a time in UTC without quotes,
+and come back from
+[`fromYAML()`](https://ninohardt.github.io/glazelite/reference/fromYAML.md)
+as strings.
+
+[`fromYAML()`](https://ninohardt.github.io/glazelite/reference/fromYAML.md)
+reads vectors, matrices, data frames and lists of them back as they
+were. What is not kept is what
+[`toJSON()`](https://ninohardt.github.io/glazelite/reference/toJSON.md)
+and
+[`fromJSON()`](https://ninohardt.github.io/glazelite/reference/fromJSON.md)
+do not keep either, and the help page of
+[`toYAML()`](https://ninohardt.github.io/glazelite/reference/toYAML.md)
+lists it. As in
+[`toTOML()`](https://ninohardt.github.io/glazelite/reference/toTOML.md),
+`auto_unbox` is `TRUE` by default.
 
 ## Credits
 
@@ -369,9 +582,12 @@ licenses are listed in `inst/COPYRIGHTS`.
 
 The bundled Glaze headers are pinned to commit
 `c5ed7ddc249a2c3d15ede60f985adf447aa11ed3` under `inst/include/glaze`.
-Only the headers needed for JSON are included, and pragmas that suppress
-compiler diagnostics are removed to comply with CRAN policy;
-`tools/vendor-glaze.R` reproduces both steps from a Glaze checkout.
+Only the headers needed for JSON, TOML and YAML are included, and
+pragmas that suppress compiler diagnostics are removed to comply with
+CRAN policy. The YAML reader carries two changes that upstream does not
+have; they are described in `inst/COPYRIGHTS` and kept as patches in
+`tools/glaze-patches`. `tools/vendor-glaze.R` reproduces all of this
+from a Glaze checkout.
 
 ## License
 
@@ -408,6 +624,28 @@ One record per line, in batches.
 - [`stream_in()`](https://ninohardt.github.io/glazelite/reference/stream_in.md)
   : Read newline-delimited JSON in pages
 
+## Read and write TOML
+
+TOML text and files, with the rules of fromJSON() and toJSON().
+
+- [`fromTOML()`](https://ninohardt.github.io/glazelite/reference/fromTOML.md)
+  [`readTOML()`](https://ninohardt.github.io/glazelite/reference/fromTOML.md)
+  : Read TOML
+- [`toTOML()`](https://ninohardt.github.io/glazelite/reference/toTOML.md)
+  [`writeTOML()`](https://ninohardt.github.io/glazelite/reference/toTOML.md)
+  : Write TOML
+
+## Read and write YAML
+
+YAML text and files, with the rules of fromJSON() and toJSON().
+
+- [`fromYAML()`](https://ninohardt.github.io/glazelite/reference/fromYAML.md)
+  [`readYAML()`](https://ninohardt.github.io/glazelite/reference/fromYAML.md)
+  : Read YAML
+- [`toYAML()`](https://ninohardt.github.io/glazelite/reference/toYAML.md)
+  [`writeYAML()`](https://ninohardt.github.io/glazelite/reference/toYAML.md)
+  : Write YAML
+
 ## Reformat and check JSON text
 
 - [`prettify()`](https://ninohardt.github.io/glazelite/reference/prettify.md)
@@ -419,7 +657,7 @@ One record per line, in batches.
 
 - [`glazelite`](https://ninohardt.github.io/glazelite/reference/glazelite-package.md)
   [`glazelite-package`](https://ninohardt.github.io/glazelite/reference/glazelite-package.md)
-  : glazelite: Fast JSON Reading and Writing with the Glaze C++ Library
+  : glazelite: Fast JSON, Plus TOML and YAML, with the Glaze C++ Library
 - [`glazelite_available()`](https://ninohardt.github.io/glazelite/reference/glazelite_available.md)
   : Is glazelite usable on this system?
 

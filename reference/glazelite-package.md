@@ -1,8 +1,10 @@
-# glazelite: Fast JSON Reading and Writing with the Glaze C++ Library
+# glazelite: Fast JSON, Plus TOML and YAML, with the Glaze C++ Library
 
-glazelite reads and writes JSON using the header-only C++ library
-[Glaze](https://github.com/stephenberry/glaze) by Stephen Berry. It
-offers a subset of the 'jsonlite' interface:
+glazelite brings the header-only C++ library
+[Glaze](https://github.com/stephenberry/glaze) by Stephen Berry to R.
+Its focus is JSON, for which it offers a subset of the 'jsonlite'
+interface. TOML and YAML are the first of the other formats that Glaze
+supports:
 
 ## Details
 
@@ -30,6 +32,19 @@ offers a subset of the 'jsonlite' interface:
   [`unbox()`](https://ninohardt.github.io/glazelite/reference/unbox.md)
   marks single values that are written as scalars.
 
+- [`fromTOML()`](https://ninohardt.github.io/glazelite/reference/fromTOML.md),
+  [`toTOML()`](https://ninohardt.github.io/glazelite/reference/toTOML.md),
+  [`fromYAML()`](https://ninohardt.github.io/glazelite/reference/fromYAML.md)
+  and
+  [`toYAML()`](https://ninohardt.github.io/glazelite/reference/toYAML.md)
+  read and write TOML and YAML text with the same rules, and
+  [`readTOML()`](https://ninohardt.github.io/glazelite/reference/fromTOML.md),
+  [`writeTOML()`](https://ninohardt.github.io/glazelite/reference/toTOML.md),
+  [`readYAML()`](https://ninohardt.github.io/glazelite/reference/fromYAML.md)
+  and
+  [`writeYAML()`](https://ninohardt.github.io/glazelite/reference/toYAML.md)
+  work on files.
+
 ## Credits
 
 glazelite builds its direct-to-R JSON reader and writer on the number
@@ -43,7 +58,7 @@ details.
 
 Glaze needs a C++23 compiler and a C++ standard library with the C++20
 concepts. Where the package is built without them, it installs but
-cannot read or write JSON; see
+cannot read or write JSON, TOML or YAML; see
 [`glazelite_available()`](https://ninohardt.github.io/glazelite/reference/glazelite_available.md).
 
 ## See also
