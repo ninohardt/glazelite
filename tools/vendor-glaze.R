@@ -16,10 +16,12 @@
 entry_points <- c("glaze/json.hpp", "glaze/core/istream_buffer.hpp", "glaze/toml.hpp",
                   "glaze/yaml.hpp")
 
-# Changes to the bundled headers that upstream has not merged yet, as unified
-# diffs against the files this script writes, with paths from the package
-# root. They are applied last, with 'git apply', and are described in
-# inst/COPYRIGHTS. Remove a diff once the bundled commit contains its change.
+# Changes to the bundled headers that upstream does not have at the bundled
+# commit, as unified diffs with paths from the package root: an unmerged
+# upstream pull request, or a fix of glazelite's own. They are applied last,
+# with 'git apply', in the order of their file names, each against the result
+# of the one before, and are described in inst/COPYRIGHTS. Remove a diff once
+# the bundled commit contains its change.
 patch_dir <- file.path("tools", "glaze-patches")
 
 args <- commandArgs(trailingOnly = TRUE)

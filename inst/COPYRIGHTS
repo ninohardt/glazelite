@@ -28,6 +28,17 @@ like a number, a boolean or null and goes on, such as '30 days', is read as a
 string and is not a syntax error. It will be dropped when the bundled commit
 contains it.
 
+A fourth change, also in 'yaml/read.hpp' only, is by the glazelite authors
+and is not an upstream change. It is in the handling of a YAML anchor that
+stands alone on its line: the content of a sequence item below such an anchor
+is read as the anchor's value wherever it stands behind the dash, and lines
+that hold a comment only may come between the two. Without it Glaze reads
+such a document with another structure, or rejects it. It will be dropped
+when the bundled commit reads these documents correctly.
+
+The third and the fourth change are kept as unified diffs in the source
+repository, in 'tools/glaze-patches'.
+
 Each changed line or block is marked with '[glazelite]'. The headers are
 otherwise identical to upstream.
 

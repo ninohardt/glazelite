@@ -1,4 +1,5 @@
 #include "glazelite.h"
+#include "json_tree.h"
 
 #ifndef GLAZELITE_NO_BACKEND  // see glazelite.h and no_backend.cpp
 
@@ -8,8 +9,8 @@
 // or a matrix means for TOML what it means for toJSON(). It runs with the
 // option `toml` (see struct options in glaze_writer.cpp) and writes compact
 // JSON in which the values that JSON cannot carry are '@' and the TOML
-// literal: dates, dates with a time, inf, -inf and nan. This file reads that
-// text into a tree and lays the tree out as TOML.
+// literal: dates, dates with a time, inf, -inf and nan. json_tree.h reads
+// that text into a tree and this file lays the tree out as TOML.
 //
 // TOML wants the plain values of a table before its sections. There are two
 // layouts (argument `layout` of toTOML()).
@@ -36,93 +37,7 @@
 
 namespace {
 
-struct node {
-  enum class type : uint8_t { missing, literal, string, array, table };
-  type t = type::missing;
-  std::string_view key;    // in a table: the JSON string of the key, without its quotes
-  std::string_view text;   // literal: the token; string: the JSON string without its quotes
-  std::vector<node> kids;  // the items of an array or the members of a table
-};
-
-// Reads the text of the JSON writer. The text is ours, so it is compact and
-// well formed; every step is checked all the same.
-class tree_reader {
- public:
-  tree_reader(const char* p, const char* e) : p_(p), e_(e) {}
-
-  node run() {
-    node root = value(0);
-    if (p_ != e_) bad();
-    return root;
-  }
-
- private:
-  [[noreturn]] static void bad() { throw std::runtime_error("internal error: unexpected text from the JSON writer"); }
-
-  std::string_view string() {
-    if (p_ == e_ || *p_ != '"') bad();
-    const char* const start = ++p_;
-    while (p_ < e_ && *p_ != '"') {
-      if (*p_ == '\\') ++p_;
-      ++p_;
-    }
-    if (p_ >= e_) bad();
-    const std::string_view out(start, static_cast<size_t>(p_ - start));
-    ++p_;
-    return out;
-  }
-
-  node value(unsigned depth) {
-    if (depth > 1000) throw std::runtime_error("the object is nested too deeply for TOML");
-    node n;
-    if (p_ == e_) bad();
-    if (*p_ == '{') {
-      n.t = node::type::table;
-      ++p_;
-      if (p_ < e_ && *p_ == '}') { ++p_; return n; }
-      for (;;) {
-        const std::string_view key = string();
-        if (p_ == e_ || *p_ != ':') bad();
-        ++p_;
-        n.kids.push_back(value(depth + 1));
-        n.kids.back().key = key;
-        if (p_ == e_) bad();
-        if (*p_ == '}') { ++p_; return n; }
-        if (*p_ != ',') bad();
-        ++p_;
-      }
-    }
-    if (*p_ == '[') {
-      n.t = node::type::array;
-      ++p_;
-      if (p_ < e_ && *p_ == ']') { ++p_; return n; }
-      for (;;) {
-        n.kids.push_back(value(depth + 1));
-        if (p_ == e_) bad();
-        if (*p_ == ']') { ++p_; return n; }
-        if (*p_ != ',') bad();
-        ++p_;
-      }
-    }
-    if (*p_ == '"') {
-      n.t = node::type::string;
-      n.text = string();
-      return n;
-    }
-    const char* const start = p_;
-    while (p_ < e_ && *p_ != ',' && *p_ != ']' && *p_ != '}') ++p_;
-    std::string_view token(start, static_cast<size_t>(p_ - start));
-    if (token.empty()) bad();
-    if (token == "null") return n;  // a missing value
-    n.t = node::type::literal;
-    if (token.front() == '@') token.remove_prefix(1);  // a TOML literal
-    n.text = token;
-    return n;
-  }
-
-  const char* p_;
-  const char* e_;
-};
+using node = glazelite::json_node;
 
 bool is_table(const node& n) { return n.t == node::type::table; }
 
@@ -133,13 +48,6 @@ bool is_table_array(const node& n) {
 
 // A member that is written as "key = value" on a line of its own.
 bool is_plain(const node& n) { return !is_table(n) && !is_table_array(n); }
-
-int hex_digit(char c) {
-  if (c >= '0' && c <= '9') return c - '0';
-  if (c >= 'a' && c <= 'f') return c - 'a' + 10;
-  if (c >= 'A' && c <= 'F') return c - 'A' + 10;
-  return -1;
-}
 
 class toml_writer {
  public:
@@ -296,10 +204,10 @@ class toml_writer {
         out_ += '/';
         p += 2;
       } else if (e - p >= 6 && p[1] == 'u') {
-        unsigned unit = code_unit(p + 2);
+        unsigned unit = glazelite::json_code_unit(p + 2);
         p += 6;
         if (unit >= 0xD800 && unit <= 0xDBFF && e - p >= 6 && p[0] == '\\' && p[1] == 'u') {
-          const unsigned low = code_unit(p + 2);
+          const unsigned low = glazelite::json_code_unit(p + 2);
           if (low >= 0xDC00 && low <= 0xDFFF) {
             unit = 0x10000 + ((unit - 0xD800) << 10) + (low - 0xDC00);
             p += 6;
@@ -318,16 +226,6 @@ class toml_writer {
       }
     }
     out_ += '"';
-  }
-
-  static unsigned code_unit(const char* p) {
-    unsigned unit = 0;
-    for (int i = 0; i < 4; ++i) {
-      const int digit = hex_digit(p[i]);
-      if (digit < 0) throw std::runtime_error("internal error: unexpected text from the JSON writer");
-      unit = unit * 16 + static_cast<unsigned>(digit);
-    }
-    return unit;
   }
 
   // TOML allows a key once in a table; an R list may hold a name twice.
@@ -360,7 +258,7 @@ extern "C" SEXP glazelite_to_toml(SEXP x, SEXP opts, SEXP sections) {
       throw std::runtime_error("invalid layout");
     const bool sections_first = LOGICAL(sections)[0] != 0;
     const std::string json = glazelite::write_generated_json(x, opts, replaced);
-    const node root = tree_reader(json.data(), json.data() + json.size()).run();
+    const node root = glazelite::json_tree_reader(json.data(), json.data() + json.size(), "TOML").run();
     const std::string toml = toml_writer(sections_first).run(root);
     // The JSON writer takes R's word for the encoding of a string. TOML text
     // is UTF-8, and fromTOML() refuses anything else.

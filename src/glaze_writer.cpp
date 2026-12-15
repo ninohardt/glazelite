@@ -236,6 +236,13 @@ struct options {
   // a date, a date with a time (time_format then returns seconds since
   // 1970), and inf, -inf and nan. A missing value is still null.
   bool toml = false;
+  // For toYAML(): the same text, for glaze_yaml_write.cpp. It differs in
+  // two points. A date outside the years 0 to 9999 is a string and no
+  // error. A missing cell of a data frame is written as null and is not
+  // left out of its row, because YAML has null.
+  bool yaml = false;
+  // Whether the text has the '@' literals.
+  bool literals() const { return toml || yaml; }
 
   explicit options(SEXP x) {
     if (TYPEOF(x) != VECSXP) throw std::runtime_error("invalid JSON options");
@@ -262,11 +269,12 @@ struct options {
     if (!Rf_isFunction(time_format))
       throw std::runtime_error("invalid JSON option: time_format");
     toml = flag_option(x, "toml");
+    yaml = flag_option(x, "yaml");
   }
 };
 
 // How the elements of one atomic vector are written.
-// `stamp` is a date with a time for toTOML(), as seconds since 1970.
+// `stamp` is a date with a time for toTOML() and toYAML(), as seconds since 1970.
 enum class kind { lgl, integer, real, str, factor, date, mongo, stamp };
 
 struct vec {
@@ -825,6 +833,7 @@ class writer {
                    std::strcmp(name, "character") && std::strcmp(name, "logical") &&
                    std::strcmp(name, "json") && std::strcmp(name, "glazelite_json") &&
                    std::strcmp(name, "glazelite_toml") &&
+                   std::strcmp(name, "glazelite_yaml") &&
                    std::strcmp(name, "noquote"))
             throw std::runtime_error(std::string("unsupported R class: ") + name);
         }
@@ -837,7 +846,7 @@ class writer {
       if (failed || res == nullptr)
         throw std::runtime_error("could not convert date-time values");
       v.x = guard.add(res);
-      if (opt_.toml) {
+      if (opt_.literals()) {
         if (TYPEOF(v.x) != REALSXP) throw std::runtime_error("could not convert date-time values");
         v.k = kind::stamp;
       } else if (TYPEOF(v.x) == STRSXP) v.k = kind::str;
@@ -902,7 +911,7 @@ class writer {
 
   void write_nonfinite(double value) {
     if (R_IsNA(value)) missing("NA");
-    else if (opt_.toml) out_.literal(R_IsNaN(value) ? "@nan" : value < 0 ? "@-inf" : "@inf");
+    else if (opt_.literals()) out_.literal(R_IsNaN(value) ? "@nan" : value < 0 ? "@-inf" : "@inf");
     else if (R_IsNaN(value)) missing("NaN");
     else missing(value < 0 ? "-Inf" : "Inf");
   }
@@ -1047,7 +1056,8 @@ class writer {
     int64_t year;
     unsigned month, day;
     civil_from_days(static_cast<int64_t>(std::floor(days)), year, month, day);
-    if (opt_.toml) [[unlikely]] {
+    // toYAML() writes a date outside these years as a string, below.
+    if (opt_.toml || (opt_.yaml && year >= 0 && year <= 9999)) [[unlikely]] {
       if (year < 0 || year > 9999)
         throw std::runtime_error("TOML has no date outside the years 0 to 9999");
       char buf[40];
@@ -1077,12 +1087,16 @@ class writer {
     out_.append(buf, static_cast<size_t>(len));
   }
 
-  // For toTOML(): a date with a time, in UTC, to the microsecond, which is
-  // what the seconds of a POSIXct can tell apart for dates of this century.
+  // For toTOML() and toYAML(): a date with a time, in UTC, to the
+  // microsecond, which is what the seconds of a POSIXct can tell apart for
+  // dates of this century. toYAML() writes one outside the years 0 to 9999
+  // as a string.
   void stamp(double seconds) {
     if (!std::isfinite(seconds)) { missing("NA"); return; }
     const double scaled = std::round(seconds * 1e6);
-    if (std::fabs(scaled) > 4e17) throw std::runtime_error("TOML has no date outside the years 0 to 9999");
+    if (std::fabs(scaled) > 4e17)
+      throw std::runtime_error(opt_.toml ? "TOML has no date outside the years 0 to 9999"
+                                         : "a date with a time is too far from 1970 to be written");
     const int64_t micros = static_cast<int64_t>(scaled);
     int64_t whole = micros / 1000000, fraction = micros % 1000000;
     if (fraction < 0) { fraction += 1000000; --whole; }
@@ -1091,11 +1105,12 @@ class writer {
     int64_t year;
     unsigned month, day;
     civil_from_days(days, year, month, day);
-    if (year < 0 || year > 9999)
+    const bool in_range = year >= 0 && year <= 9999;
+    if (!in_range && opt_.toml)
       throw std::runtime_error("TOML has no date outside the years 0 to 9999");
-    char buf[64];
-    int len = std::snprintf(buf, sizeof(buf), "@%04u-%02u-%02uT%02u:%02u:%02u",
-                            static_cast<unsigned>(year), month, day,
+    char buf[80];
+    int len = std::snprintf(buf, sizeof(buf), "%s%04lld-%02u-%02uT%02u:%02u:%02u",
+                            in_range ? "@" : "\"", static_cast<long long>(year), month, day,
                             static_cast<unsigned>(clock / 3600),
                             static_cast<unsigned>(clock / 60 % 60),
                             static_cast<unsigned>(clock % 60));
@@ -1105,13 +1120,14 @@ class writer {
       while (buf[len - 1] == '0') --len;
     }
     buf[len++] = 'Z';
+    if (!in_range) buf[len++] = '"';
     out_.append(buf, static_cast<size_t>(len));
   }
 
-  // Whether toTOML() writes this cell of a data frame although is_missing()
-  // holds for it: inf and nan are values in TOML.
+  // Whether toTOML() and toYAML() write this cell of a data frame although
+  // is_missing() holds for it: inf and nan are values in TOML and YAML.
   bool toml_keeps(const vec& v, R_xlen_t i) const {
-    if (!opt_.toml || v.k != kind::real) return false;
+    if (!opt_.literals() || v.k != kind::real) return false;
     return !R_IsNA(v.reals ? v.reals[i] : REAL_ELT(v.x, i));
   }
 
@@ -1363,8 +1379,9 @@ class writer {
       if (i) out_.put(',');
       newline(depth + 1);
       SEXP name = STRING_ELT(names, i);
-      if (opt_.toml && name != NA_STRING && Rf_length(name) == 0) {
-        // TOML has the empty key, and fromTOML() returns it as this name.
+      if (opt_.literals() && name != NA_STRING && Rf_length(name) == 0) {
+        // TOML and YAML have the empty key, and their readers return it as
+        // this name.
         out_.literal("\"\"");
       } else if (name == NA_STRING || Rf_length(name) == 0) {
         // As in jsonlite, an element without a name is keyed by its position.
@@ -1645,7 +1662,7 @@ class writer {
           break;
         }
         case kind::stamp:
-          break;  // toTOML() sets always_decimal, which rules this path out
+          break;  // toTOML() and toYAML() set always_decimal, which rules this path out
       }
     }
     if (f.row_names != R_NilValue) {
@@ -1679,7 +1696,9 @@ class writer {
       const column& col = f.cols[j];
       const bool plain = !col.nested && !col.is_list && !col.is_matrix;
       // Missing fields are omitted from records, as in jsonlite.
-      if (plain && !values && !opt_.na_string && is_missing(col.v, row) &&
+      // toYAML() writes them as null, which keeps the column where every
+      // row lacks it.
+      if (plain && !values && !opt_.na_string && !opt_.yaml && is_missing(col.v, row) &&
           !toml_keeps(col.v, row)) continue;
       // TOML has no null: a NULL cell of a list column is left out as well.
       if (opt_.toml && col.is_list && VECTOR_ELT(col.x, row) == R_NilValue) continue;

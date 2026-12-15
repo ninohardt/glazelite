@@ -1,5 +1,18 @@
 # glazelite (development version)
 
+* New: `toYAML()` writes an R object as YAML text and `writeYAML()` writes it
+  to a file, with the rules of `toJSON()`: a named list is a mapping, a data
+  frame a sequence of mappings, a matrix a sequence of sequences. A mapping
+  is written as a block, a vector on one line (`[1, 2, 3]`) and any other
+  sequence as a block. A string is in quotes wherever a YAML reader could
+  take it for something else, also a reader of YAML 1.1 such as the 'yaml'
+  package or 'PyYAML': `"yes"`, `"no"`, `"null"`, `"1e3"`, `"2026-12-14"`.
+  `Inf` and `NaN` are written as `.inf` and `.nan`, `NA` and `NULL` as
+  `null`, and a `Date` or a `POSIXct` as a date or a time without quotes.
+  `fromYAML()` reads vectors, matrices, data frames and lists of them back
+  as they were; dates and times come back as strings, because YAML 1.2 has
+  no type for them. Unlike in `toJSON()`, `auto_unbox` is `TRUE` by
+  default.
 * New: `fromYAML()` reads YAML text and `readYAML()` reads a YAML file. A
   document gives the R object that `fromJSON()` gives for the same data, with
   the same arguments, so a sequence of mappings is a data frame. Plain values
@@ -7,12 +20,14 @@
   strings. Anchors and aliases are resolved. Text with several documents is
   an error. A key that a mapping gives more than once keeps its last value,
   as in `fromJSON()`, and gives a warning. The reader is the one of 'Glaze',
-  with one change that upstream has not merged yet, so that a value such as
-  `30 days` or `1,000` is read as a string instead of being an error. It is
+  with two changes that upstream does not have: a value such as `30 days` or
+  `1,000` is read as a string instead of being an error (an upstream pull
+  request that is not merged yet), and the content below an anchor that
+  stands alone on its line is read as the value of that anchor. It is
   tested against the public `yaml-test-suite`, which `tools/yaml-test.R`
-  runs by hand: all 94 invalid documents are rejected and all 256 valid
-  documents that have a JSON form are read as expected. There is no YAML
-  writer yet.
+  runs by hand: all 94 invalid documents are rejected, all 256 valid
+  documents that have a JSON form are read as expected, and every document
+  that is read is written by `toYAML()` and read back the same.
 * New: `toTOML()` writes an R object as TOML text and `writeTOML()` writes it
   to a file. A named list is a table, a data frame an array of tables, and
   the other rules are those of `toJSON()`. `Date` and `POSIXct` are written

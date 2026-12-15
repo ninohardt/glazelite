@@ -311,7 +311,7 @@ each format allows, with the same rules as for JSON. The discussion is in
 [issue 1](https://github.com/ninohardt/glazelite/issues/1).
 
 The development version on the branch `extra-format` reads and writes TOML
-and reads YAML.
+and YAML.
 
 ### TOML
 
@@ -428,14 +428,59 @@ resolved. Text that holds several documents is an error, and a key that a
 mapping gives more than once keeps its last value, as in `fromJSON()`, with a
 warning that names it.
 
-The reader is Glaze's, with one change that Glaze has not merged yet: a
-value that starts like a number and goes on, such as `30 days` or `1,000`, is
-a string and not a syntax error. Of the 402 tests of the public
+The reader is Glaze's, with two changes that Glaze does not have: a value
+that starts like a number and goes on, such as `30 days` or `1,000`, is a
+string and not a syntax error (a pull request that Glaze has not merged yet),
+and the content below an anchor that stands alone on its line is read as the
+value of that anchor. Of the 402 tests of the public
 [yaml-test-suite](https://github.com/yaml/yaml-test-suite) it rejects all 94
 invalid documents and reads all 256 valid documents that have a JSON form as
 expected; the 18 valid streams of several documents are the error described
-above. Mappings and sequences can be nested 64 levels deep. There is no YAML
-writer yet.
+above. Mappings and sequences can be nested 64 levels deep.
+
+```r
+config <- list(
+  title = "Example",
+  answer = "yes",
+  server = list(host = "localhost", ports = c(8001L, 8002L)),
+  users = data.frame(name = c("Ann", "Bob"), admin = c(TRUE, FALSE))
+)
+toYAML(config)
+#> title: Example
+#> answer: "yes"
+#> server:
+#>   host: localhost
+#>   ports: [8001, 8002]
+#> users:
+#>   - name: Ann
+#>     admin: true
+#>   - name: Bob
+#>     admin: false
+
+identical(fromYAML(toYAML(config)), config)
+#> [1] TRUE
+```
+
+`toYAML()` returns text and `writeYAML()` writes a file. An object means for
+YAML what it means for `toJSON()`: a named list is a mapping, a data frame a
+sequence of mappings, a matrix a sequence of sequences. The layout follows
+from the kind of each value: a mapping is a block, a vector is one line, and
+any other sequence is a block.
+
+A string is put in quotes wherever some YAML reader could take it for
+something else. That includes the words and forms that readers of YAML 1.1,
+such as the yaml package and PyYAML, turn into logical values, numbers and
+dates: `"yes"`, `"no"`, `"on"`, `"null"`, `"1e3"`, `"2026-12-14"`. A file
+written by `writeYAML()` therefore reads the same there as in `fromYAML()`.
+`Inf`, `-Inf` and `NaN` are written as `.inf`, `-.inf` and `.nan`, and `NA`
+and `NULL` as `null`, also in the rows of a data frame. A `Date` and a
+`POSIXct` are written as a date and a time in UTC without quotes, and come
+back from `fromYAML()` as strings.
+
+`fromYAML()` reads vectors, matrices, data frames and lists of them back as
+they were. What is not kept is what `toJSON()` and `fromJSON()` do not keep
+either, and the help page of `toYAML()` lists it. As in `toTOML()`,
+`auto_unbox` is `TRUE` by default.
 
 ## Credits
 

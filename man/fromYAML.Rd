@@ -87,9 +87,10 @@ the character U+0000, which R strings cannot hold. Sequences and mappings
 can be nested 64 levels deep. Errors name the line of the document.
 
 The reader is the one of the 'Glaze' library. It ignores a tag that an
-application defines, such as \code{!mytype}, and reads the value as if the tag
-were not there. Of the tags of YAML itself, \code{!!str} makes a plain value a
-string; \code{!!binary} data stays the text it is written as.
+application defines, such as \code{!mytype}: a mapping or a sequence with such
+a tag is read as it is written, and a single value as a string. Of the
+tags of YAML itself, \code{!!str} makes a plain value a string; \code{!!binary}
+data stays the text it is written as.
 }
 \examples{
 if (glazelite_available()) {
@@ -107,5 +108,6 @@ if (glazelite_available()) {
 }
 }
 \seealso{
-\code{\link[=fromTOML]{fromTOML()}} for TOML.
+\code{\link[=toYAML]{toYAML()}} and \code{\link[=writeYAML]{writeYAML()}} to write YAML, \code{\link[=fromTOML]{fromTOML()}} for
+TOML.
 }

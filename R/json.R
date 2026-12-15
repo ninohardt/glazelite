@@ -261,7 +261,8 @@ unbox <- function(x) {
        digits = .check_digits(digits), digits_signif = inherits(digits, "AsIs"),
        indent = .check_pretty(pretty), always_decimal = always_decimal,
        rownames = if (is.null(rownames)) NA else rownames,
-       time_format = .time_formatter(POSIXt, UTC), toml = FALSE)
+       time_format = .time_formatter(POSIXt, UTC), toml = FALSE,
+       yaml = FALSE)
 }
 
 # Date-times are formatted by R, once per vector, so that time zones and

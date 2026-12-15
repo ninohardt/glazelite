@@ -1,5 +1,6 @@
 # Runs readYAML() over the public YAML test suite and compares every result
-# with the suite's expectation.
+# with the suite's expectation, then writes each result with toYAML() and
+# reads it back.
 #
 #   Rscript tools/yaml-test.R <path to the suite's data>
 #
@@ -20,6 +21,8 @@
 #   * A stream of several documents is an error that says so: fromYAML()
 #     reads one document.
 #   * A stream without a document gives NULL.
+#   * Whatever is read is written by toYAML() so that fromYAML() reads the
+#     same object from that text, also for the tests without 'in.json'.
 # A valid test without 'in.json' has keys that are not strings, or tags that
 # JSON cannot express. It has no expectation here; the script reports how
 # many of them are read.
@@ -120,7 +123,18 @@ results <- lapply(files, function(file) {
       }
     }
   }
-  list(name = dirname(file), kind = kind, verdict = verdict, warned = warned)
+  # Written and read back.
+  turn <- if (failed) NA_character_ else {
+    written <- tryCatch(toYAML(got), error = function(e) e)
+    if (inherits(written, "error")) {
+      paste("not written:", conditionMessage(written))
+    } else {
+      back <- tryCatch(fromYAML(written, simplifyVector = FALSE), error = function(e) e, warning = function(w) w)
+      if (inherits(back, "condition")) paste("not read back:", conditionMessage(back))
+      else if (identical(back, got)) "pass" else "read back as another object"
+    }
+  }
+  list(name = dirname(file), kind = kind, verdict = verdict, warned = warned, turn = turn)
 })
 
 kind <- vapply(results, `[[`, "", "kind")
@@ -135,6 +149,13 @@ cat(sprintf("valid, no JSON form (no expectation):       %d read, %d several doc
             sum(verdict[free] == "read"), sum(verdict[free] == "several documents"),
             sum(startsWith(verdict[free], "rejected"))))
 cat("tests that gave the warning for a repeated key:", sum(vapply(results, `[[`, NA, "warned")), "\n")
+turn <- vapply(results, `[[`, "", "turn")
+cat(sprintf("read, then written and read back the same: %d of %d\n", sum(turn == "pass", na.rm = TRUE), sum(!is.na(turn))))
+turned <- which(!is.na(turn) & turn != "pass")
+if (length(turned)) {
+  cat("Not the same after writing and reading:\n")
+  for (i in turned) cat(sprintf("  %s | %s\n", results[[i]]$name, substr(turn[i], 1L, 150L)))
+}
 failed <- which(!free & verdict != "pass")
 if (length(failed)) {
   cat("Not passing:\n")
@@ -145,4 +166,4 @@ if (length(rejected)) {
   cat("Valid tests without a JSON form that are rejected:\n")
   for (i in rejected) cat(sprintf("  %s | %s\n", results[[i]]$name, substr(verdict[i], 1L, 150L)))
 }
-if (length(failed)) quit(status = 1L)
+if (length(failed) || length(turned)) quit(status = 1L)

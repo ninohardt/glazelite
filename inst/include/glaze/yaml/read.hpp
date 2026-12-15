@@ -6037,6 +6037,23 @@ namespace glz
                yaml::skip_inline_ws(it, end);
                bool anchor_on_same_line = true;
                bool value_is_indentless_sequence = false;
+               // [glazelite] anchor alone on its line: from here to the next [glazelite] mark, and the
+               // marked lines below. Not an upstream change; see inst/COPYRIGHTS. The content of a
+               // sequence item may stand anywhere behind the column of its dash, and lines that hold
+               // a comment only may come before it. Without this, "- &a" followed by " - 1" was read
+               // as two items, and a comment line after an anchor was a syntax error.
+               // Puts back the indentation that is lowered while such content is read.
+               struct indent_restore_t
+               {
+                  std::vector<int16_t>* stack = nullptr;
+                  int16_t saved = 0;
+                  ~indent_restore_t()
+                  {
+                     if (stack && !stack->empty()) stack->back() = saved;
+                  }
+               } indent_restore;
+               int32_t lowered_indent = -2;
+               auto content_line = it; // [glazelite] end of the first block
                if (it == end || *it == '\n' || *it == '\r' || *it == '#') {
                   // Anchor followed by end-of-line. Check if the value continues on the
                   // next line (indented past current context) or if this is an empty node.
@@ -6050,15 +6067,36 @@ namespace glz
                      // Skip newline
                      if (peek != end && (*peek == '\n' || *peek == '\r')) {
                         yaml::skip_newline(peek, end);
-                        // Skip blank lines
-                        while (peek != end && (*peek == '\n' || *peek == '\r')) {
-                           yaml::skip_newline(peek, end);
-                        }
-                        // Measure indent of next content line
+                        // [glazelite] anchor alone on its line: skip blank lines, as before, and
+                        // lines that hold a comment only
                         int32_t next_indent = 0;
-                        while (peek != end && *peek == ' ') {
-                           ++next_indent;
-                           ++peek;
+                        for (;;) {
+                           auto line = peek;
+                           next_indent = 0;
+                           while (line != end && *line == ' ') {
+                              ++next_indent;
+                              ++line;
+                           }
+                           auto rest = line;
+                           while (rest != end && *rest == '\t') ++rest;
+                           const bool comment = rest != end && *rest == '#';
+                           if (comment) {
+                              while (rest != end && *rest != '\n' && *rest != '\r') ++rest;
+                           }
+                           // An empty line, as before, or a line that holds a comment only
+                           if ((comment || rest == peek) && rest != end && (*rest == '\n' || *rest == '\r')) {
+                              yaml::skip_newline(rest, end);
+                              peek = rest;
+                              continue;
+                           }
+                           if (comment) { // a comment that ends the input
+                              peek = end;
+                              next_indent = 0;
+                              break;
+                           }
+                           content_line = peek;
+                           peek = line;
+                           break;
                         }
                         if (peek != end && *peek != '\n' && *peek != '\r') {
                            const bool indentless_sequence =
@@ -6072,8 +6110,14 @@ namespace glz
                               (next_indent == ctx.current_indent()) &&
                               (*peek == '!' || *peek == '&' || *peek == '*' || *peek == '[' || *peek == '{' ||
                                *peek == '"' || *peek == '\'' || *peek == '|' || *peek == '>');
-                           value_on_next_line =
-                              (next_indent > ctx.current_indent()) || indentless_sequence || same_indent_property_node;
+                           // [glazelite] anchor alone on its line: the content of a sequence item
+                           // may stand anywhere behind the column of its dash
+                           const bool behind_dash = ctx.sequence_item_value_context &&
+                                                    next_indent > ctx.sequence_dash_indent &&
+                                                    next_indent <= ctx.current_indent();
+                           if (behind_dash) lowered_indent = next_indent - 1;
+                           value_on_next_line = (next_indent > ctx.current_indent()) || behind_dash ||
+                                                indentless_sequence || same_indent_property_node;
                         }
                      }
                   }
@@ -6083,15 +6127,15 @@ namespace glz
                      return;
                   }
                   // Value is on next line — advance past newline/blank lines to the content
-                  if (*it == '#') {
-                     while (it != end && *it != '\n' && *it != '\r') ++it;
-                  }
-                  if (it != end) yaml::skip_newline(it, end);
-                  while (it != end && (*it == '\n' || *it == '\r')) {
-                     yaml::skip_newline(it, end);
-                  }
+                  it = content_line; // [glazelite] anchor alone on its line: also past comment lines
                   yaml::skip_inline_ws(it, end);
                   anchor_on_same_line = false;
+                  // [glazelite] anchor alone on its line: read the content against its own column
+                  if (lowered_indent != int32_t(-2) && !ctx.indent_stack.empty()) {
+                     indent_restore.stack = &ctx.indent_stack;
+                     indent_restore.saved = ctx.indent_stack.back();
+                     ctx.indent_stack.back() = static_cast<int16_t>(lowered_indent);
+                  }
                }
 
                if constexpr (!yaml::check_flow_context(Opts)) {

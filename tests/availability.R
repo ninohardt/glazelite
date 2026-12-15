@@ -25,6 +25,7 @@ if (available) {
   stopifnot(identical(fromTOML("a = [1, 2, 3]"), list(a = 1:3)))
   stopifnot(identical(unclass(toTOML(list(a = 1:3))), "a = [1, 2, 3]\n"))
   stopifnot(identical(fromYAML("a: [1, 2, 3]"), list(a = 1:3)))
+  stopifnot(identical(unclass(toYAML(list(a = 1:3))), "a: [1, 2, 3]\n"))
 } else {
   path <- tempfile(fileext = ".json")
   writeLines("[1,2,3]", path)
@@ -60,7 +61,9 @@ if (available) {
     toTOML = function() toTOML(list(a = 1)),
     writeTOML = function() writeTOML(list(a = 2), toml),
     fromYAML = function() fromYAML("a: 1"),
-    readYAML = function() readYAML(toml)
+    readYAML = function() readYAML(toml),
+    toYAML = function() toYAML(list(a = 1)),
+    writeYAML = function() writeYAML(list(a = 2), toml)
   )
   for (name in names(calls)) {
     message_text <- tryCatch({
