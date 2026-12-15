@@ -542,8 +542,9 @@ class direct_parser {
   void set_record_base(size_t n) { record_base_ = n; }
 
   // Makes the parser read "-I", "-J" and "-N" as Inf, -Inf and NaN. JSON has
-  // no such numbers; the TOML reader writes them so for the floats inf and
-  // nan when it hands a document over as JSON text (see glaze_toml.cpp).
+  // no such numbers; the TOML and YAML readers write them so for the floats
+  // inf and nan when they hand a document over as JSON text (see
+  // glaze_toml.cpp and glaze_yaml.cpp).
   void allow_nonfinite() { nonfinite_ = true; }
   // Number of records in the buffer that parse_ndjson_buffer() last split.
   size_t records_seen() const { return records_seen_; }

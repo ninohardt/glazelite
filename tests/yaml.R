@@ -640,6 +640,23 @@ if (nzchar(Sys.getenv("GLAZELITE_TEST_GCTORTURE"))) {
   check(identical(got, unclass(toYAML(x))), "gctorture: toYAML()")
 }
 
+# ---- found by a review before 0.3.0 -----------------------------------------------
+
+# "..." before the first document ends nothing: the document behind it is
+# read, and is not dropped.
+check(identical(fromYAML("...\na: 1\n"), list(a = 1L)), "document end marker before the document")
+check(identical(fromYAML("# c\n...\n...\n---\na: 1\n"), list(a = 1L)), "document end markers, then ---")
+check(is.null(fromYAML("...\n")), "a document end marker alone")
+check(nzchar(message_of(fromYAML("%YAML 1.2\n...\n"))), "a directive without a document")
+check(identical(fromYAML("a: 1\n...\n"), list(a = 1L)), "document end marker behind the document")
+check(grepl("holds 2 documents.*begins at line 3", message_of(fromYAML("a: 1\n...\nb: 2\n"))), "content behind a closed document")
+check(grepl("at line 3", message_of(fromYAML("...\na: 1\n  b: 2\n"))), "line of an error behind a document end marker")
+
+# A line of blanks between an anchor that stands alone and its value.
+check(identical(fromYAML("a: &x\n  \n  1\nb: *x\n"), list(a = 1L, b = 1L)), "anchor, line of spaces, value")
+check(identical(fromYAML("a: &x\n  \t \n  1\nb: *x\n"), list(a = 1L, b = 1L)), "anchor, line of spaces and tabs, value")
+check(identical(fromYAML("a: &x\n\n  # c\n \n  [1, 2]\nb: *x\n"), list(a = 1:2, b = 1:2)), "anchor, blank and comment lines, value")
+
 if (length(problems)) {
   stop("failed checks:\n", paste0("  - ", problems, collapse = "\n"), call. = FALSE)
 }

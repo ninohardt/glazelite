@@ -11,7 +11,8 @@ extern "C" SEXP glazelite_has_backend(void) {
 
 #ifdef GLAZELITE_NO_BACKEND
 
-// Stand-ins for the entry points of glaze_reader.cpp and glaze_writer.cpp.
+// Stand-ins for the entry points of the readers and writers (glaze_reader.cpp,
+// glaze_writer.cpp and the TOML and YAML files).
 // They use nothing beyond the R API, so that they compile everywhere.
 namespace {
 

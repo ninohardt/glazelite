@@ -19,7 +19,7 @@
 #' An array of dates becomes a `Date` vector, and a key that holds a date in
 #' every table of an array of tables becomes a `Date` column. An array of
 #' arrays of dates becomes a list with one `Date` vector for each inner
-#' array, because a matrix cannot hold dates. An array that mixes dates with
+#' array, at any depth, because a matrix cannot hold dates. An array that mixes dates with
 #' other strings, or dates with dates that have a time, holds them as
 #' strings, written as in the document. An integer outside the range of R's
 #' integers becomes a double, as in [fromJSON()].
@@ -182,7 +182,7 @@ toTOML <- function(x, auto_unbox = TRUE, digits = NA, layout = c("ordered", "sec
   .require_backend()
   layout <- match.arg(layout)
   # An empty vector and NULL would be written like an empty list.
-  if (!is.list(x)) stop("the top level of a TOML document is a table: x must be a named list")
+  if (!is.list(x) || is.data.frame(x)) stop("the top level of a TOML document is a table: x must be a named list")
   structure(.Call(glazelite_to_toml, x, .toml_options(auto_unbox, digits), layout == "sections"),
             class = "glazelite_toml")
 }

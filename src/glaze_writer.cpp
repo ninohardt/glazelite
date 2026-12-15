@@ -1078,6 +1078,8 @@ class writer {
   }
 
   void date(double days) {
+    if (std::isfinite(days) && std::fabs(days) > 1e9 && opt_.toml)
+      throw std::runtime_error("TOML has no date outside the years 0 to 9999");
     if (!std::isfinite(days) || std::fabs(days) > 1e9) { missing("NA"); return; }
     int64_t year;
     unsigned month, day;

@@ -32,7 +32,7 @@ A fourth change, also in 'yaml/read.hpp' only, is by the glazelite authors
 and is not an upstream change. It is in the handling of a YAML anchor that
 stands alone on its line: the content of a sequence item below such an anchor
 is read as the anchor's value wherever it stands behind the dash, and lines
-that hold a comment only may come between the two. Without it Glaze reads
+that hold blanks or a comment only may come between the two. Without it Glaze reads
 such a document with another structure, or rejects it. It will be dropped
 when the bundled commit reads these documents correctly.
 

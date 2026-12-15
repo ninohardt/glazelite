@@ -127,10 +127,15 @@ double parse_clock(const char*& p, const char* e) noexcept {
       while (q < e && is_digit(*q)) ++q;
       if (q == digits) return -1;
       // Not strtod(): it expects the decimal separator of the C locale that
-      // is in force, which R code and loaded libraries can change.
-      const std::string text = "0." + std::string(digits, q);
+      // is in force, which R code and loaded libraries can change. A double
+      // holds fewer than 20 digits of a fraction, so the first 30 are read;
+      // the buffer is on the stack because this function must not throw. It
+      // ends with a zero byte, which from_chars<true> relies on.
+      char text[2 + 30 + 1] = {'0', '.'};
+      const size_t used = std::min<size_t>(static_cast<size_t>(q - digits), 30);
+      std::memcpy(text + 2, digits, used);
       double fraction = 0;
-      const auto res = glz::from_chars<true>(text.data(), text.data() + text.size(), fraction);
+      const auto res = glz::from_chars<true>(text, text + 2 + used, fraction);
       if (res.ec != std::errc{}) return -1;
       seconds += fraction;
       p = q;
@@ -583,15 +588,17 @@ class toml_scanner {
 // The control character that marks dates: the first from U+0001 to U+0008
 // that the document does not spell as an escape sequence. Written out, these
 // characters are not allowed in TOML, so no string of the document can then
-// begin with the marker. Returns 0 when all eight are spelled.
+// begin with the marker. U+0008 has a fourth spelling, "\\b". Returns 0 when
+// all eight are spelled.
 char free_marker(std::string_view text) noexcept {
+  char u4[] = "\\u0000", u8[] = "\\U00000000", x2[] = "\\x00";
+  const auto spelled = [&](const char* s) { return text.find(s) != std::string_view::npos; };
   for (char c = 1; c <= 8; ++c) {
     const char digit = static_cast<char>('0' + c);
-    const std::string spellings[] = {std::string("\\u000") + digit, std::string("\\U0000000") + digit,
-                                     std::string("\\x0") + digit};
-    bool used = false;
-    for (const std::string& s : spellings) used = used || text.find(s) != std::string_view::npos;
-    if (!used) return c;
+    u4[5] = digit;
+    u8[9] = digit;
+    x2[3] = digit;
+    if (!spelled(u4) && !spelled(u8) && !spelled(x2) && !(c == 8 && spelled("\\b"))) return c;
   }
   return 0;
 }
@@ -663,9 +670,36 @@ SEXP stamp_values(R_xlen_t n, bool dates) {
     SET_STRING_ELT(cls, 0, Rf_mkChar("POSIXct"));
     SET_STRING_ELT(cls, 1, Rf_mkChar("POSIXt"));
     Rf_setAttrib(out, R_ClassSymbol, cls);
-    Rf_setAttrib(out, Rf_install("tzone"), Rf_mkString("UTC"));
-    UNPROTECT(1);
+    // Rf_install() can allocate, so it must not run while the string is
+    // unprotected; the order in which arguments are evaluated is not fixed.
+    SEXP tzone = Rf_install("tzone");
+    SEXP utc = PROTECT(Rf_mkString("UTC"));
+    Rf_setAttrib(out, tzone, utc);
+    UNPROTECT(2);
   }
+  UNPROTECT(1);
+  return out;
+}
+
+// The dates of an array of two or more dimensions: a list for each dimension
+// but the last, and a vector of dates for the last. `offset` is the place of
+// the first element of this part in `x` and `stride` the distance between
+// its elements along dimension `level`.
+SEXP stamp_nested(SEXP x, const int* dim, int dims, int level, R_xlen_t offset, R_xlen_t stride,
+                  bool dates) {
+  const R_xlen_t n = dim[level];
+  if (level == dims - 1) {
+    SEXP out = PROTECT(stamp_values(n, dates));
+    for (R_xlen_t j = 0; j < n; ++j) {
+      SEXP s = STRING_ELT(x, offset + j * stride);
+      REAL(out)[j] = s == NA_STRING ? NA_REAL : stamp_number(CHAR(s));
+    }
+    UNPROTECT(1);
+    return out;
+  }
+  SEXP out = PROTECT(Rf_allocVector(VECSXP, n));
+  for (R_xlen_t i = 0; i < n; ++i)
+    SET_VECTOR_ELT(out, i, stamp_nested(x, dim, dims, level + 1, offset + i * stride, stride * n, dates));
   UNPROTECT(1);
   return out;
 }
@@ -702,21 +736,10 @@ SEXP stamp_vector(SEXP x, char mark) {
     UNPROTECT(1);
     return out;
   }
-  if (all && !(days && times) && dims == 2) {
+  if (all && !(days && times) && dims >= 2 && TYPEOF(dim) == INTSXP) {
     // A date has no matrix form: an array of arrays of dates is a list with
-    // one vector of dates for each inner array.
-    const R_xlen_t rows = INTEGER(dim)[0], cols = INTEGER(dim)[1];
-    SEXP out = PROTECT(Rf_allocVector(VECSXP, rows));
-    for (R_xlen_t i = 0; i < rows; ++i) {
-      SEXP row = stamp_values(cols, days);
-      SET_VECTOR_ELT(out, i, row);
-      for (R_xlen_t j = 0; j < cols; ++j) {
-        SEXP s = STRING_ELT(x, i + j * rows);
-        REAL(row)[j] = s == NA_STRING ? NA_REAL : stamp_number(CHAR(s));
-      }
-    }
-    UNPROTECT(1);
-    return out;
+    // one vector of dates for each inner array, at any depth.
+    return stamp_nested(x, INTEGER(dim), dims, 0, 0, 1, days);
   }
   SEXP out = PROTECT(Rf_shallow_duplicate(x));
   for (R_xlen_t i = 0; i < n; ++i) {

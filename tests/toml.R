@@ -481,6 +481,47 @@ if (nzchar(Sys.getenv("GLAZELITE_TEST_GCTORTURE"))) {
   check(identical(got, unclass(toTOML(x))), "gctorture: toTOML()")
 }
 
+# ---- found by a review before 0.3.0 -----------------------------------------------
+
+# The character that marks dates inside the reader must be one that no string
+# of the document can begin with; U+0008 can also be spelled "\b".
+local({
+  seven <- 'z = "\\u0001\\u0002\\u0003\\u0004\\u0005\\u0006\\u0007"\n'
+  strings <- 'b = "\\bd0\\bfoo"\nc = ["\\bd0\\bx", "\\bd1\\by"]\n'
+  got <- tryCatch(fromTOML(paste0(seven, strings)), error = function(e) NULL)
+  check(identical(got$b, "\bd0\bfoo") && identical(got$c, c("\bd0\bx", "\bd1\by")), "strings that begin with a backspace")
+  # With a date as well, no character is left to mark it: an error, and not
+  # a string that is taken for a date.
+  check(grepl("dates cannot be read from this document", message_of(fromTOML(paste0(seven, strings, "d = 2026-01-02\n")))),
+        "a date in a document that spells U+0001 to U+0008")
+  got <- tryCatch(fromTOML(paste0(seven, "d = 2026-01-02\n")), error = function(e) NULL)
+  check(identical(got$d, as.Date("2026-01-02")), "a date in a document that spells U+0001 to U+0007")
+})
+
+# Arrays of dates nested more than two deep.
+local({
+  got <- tryCatch(fromTOML("a = [[[2026-01-01, 2026-01-02]], [[2026-01-03, 2026-01-04]]]")$a, error = function(e) NULL)
+  want <- list(list(as.Date(c("2026-01-01", "2026-01-02"))), list(as.Date(c("2026-01-03", "2026-01-04"))))
+  check(identical(got, want), "an array of arrays of arrays of dates")
+  got <- tryCatch(fromTOML("a = [[2026-01-01, 2026-01-02], [2026-01-03, 2026-01-04]]")$a, error = function(e) NULL)
+  check(identical(got, list(as.Date(c("2026-01-01", "2026-01-02")), as.Date(c("2026-01-03", "2026-01-04")))), "an array of arrays of dates")
+  got <- tryCatch(fromTOML("a = [[[2026-01-01T00:00:00Z], [2026-01-02T00:00:00Z]]]")$a, error = function(e) NULL)
+  want <- list(list(as.POSIXct("2026-01-01", tz = "UTC"), as.POSIXct("2026-01-02", tz = "UTC")))
+  check(identical(got, want), "an array of arrays of arrays of dates with a time")
+})
+
+# A fraction of a second of any length.
+check(identical(as.numeric(fromTOML(paste0("d = 2024-01-02T03:04:05.25", strrep("0", 200), "Z"))$d), 1704164645.25), "a long fraction of a second")
+check(identical(as.numeric(fromTOML("d = 2024-01-02T03:04:05.5Z")$d), 1704164645.5), "a short fraction of a second")
+
+# A data frame is not a table, whatever its size.
+for (x in list(data.frame(a = 1), data.frame(), data.frame(a = integer())))
+  check(grepl("must be a named list", message_of(toTOML(x))), "toTOML() of a data frame at the top level")
+check(identical(unclass(toTOML(list())), ""), "toTOML() of an empty list")
+
+# A date too large to count is outside the years of TOML, not missing.
+check(grepl("outside the years 0 to 9999", message_of(toTOML(list(d = structure(1e10, class = "Date"))))), "toTOML() of a date beyond counting")
+
 if (length(problems)) {
   counts <- table(problems)
   stop(length(counts), " kind(s) of problem:\n  ", paste(sprintf("%s (%d)", names(counts), as.integer(counts)), collapse = "\n  "), call. = FALSE)

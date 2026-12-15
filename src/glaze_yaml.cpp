@@ -99,6 +99,12 @@ using yaml_value = glz::generic_json<glz::num_mode::i64, keep_all_map>;
 struct yaml_stream {
   size_t documents = 0;
   size_t second_line = 0;  // the line on which the second document begins
+  // Where the text behind the "..." lines that come before the first document
+  // begins, and how many lines lie before that place. Such lines end nothing
+  // and belong to no document (production 211 of YAML 1.2.2). Not behind a
+  // directive, which needs a document: that stays an error.
+  size_t lead = 0;
+  size_t lead_lines = 0;
 };
 
 // Counts the documents of the text. A line that begins with "---" or "..."
@@ -107,8 +113,10 @@ struct yaml_stream {
 // YAML 1.2.2), so the lines can be looked at one by one.
 yaml_stream count_documents(const char* p, const char* const e) noexcept {
   yaml_stream out;
+  const char* const begin = p;
   size_t line = 1;
   bool open = false;  // inside a document
+  bool directive = false;  // a directive stands before the first document
   const auto begin_document = [&]() {
     if (++out.documents == 2) out.second_line = line;
     open = true;
@@ -116,23 +124,30 @@ yaml_stream count_documents(const char* p, const char* const e) noexcept {
   while (p < e) {
     const char* stop = p;
     while (stop < e && *stop != '\n' && *stop != '\r') ++stop;
+    bool lead = false;
     const bool marker = stop - p >= 3 && p[0] == p[1] && p[1] == p[2] && (p[0] == '-' || p[0] == '.') &&
                         (stop - p == 3 || p[3] == ' ' || p[3] == '\t');
     if (marker && p[0] == '-') {
       begin_document();
     } else if (marker) {
       open = false;
+      lead = out.documents == 0 && !directive;
     } else if (!open) {
       // Outside a document: empty lines, comments and directives do not begin
       // one; anything else does.
       const char* q = p;
       while (q < stop && (*q == ' ' || *q == '\t')) ++q;
       if (q < stop && *q != '#' && *p != '%') begin_document();
+      if (*p == '%') directive = true;
     }
     p = stop;
     if (p < e) {
       p += (*p == '\r' && e - p >= 2 && p[1] == '\n') ? 2 : 1;
       ++line;
+    }
+    if (lead) {
+      out.lead = static_cast<size_t>(p - begin);
+      out.lead_lines = line - 1;
     }
   }
   return out;
@@ -307,13 +322,16 @@ SEXP yaml_object(std::string_view input, bool sv, bool sdf, bool sm, bool ndf) {
     throw std::runtime_error("the YAML text holds " + std::to_string(stream.documents) +
                              " documents, and one is read; the second begins at line " +
                              std::to_string(stream.second_line));
+  // Glaze reads "..." at the start as an empty document and stops there, so
+  // the text behind such lines would be lost.
+  input.remove_prefix(stream.lead);
 
   std::string json;
   {
     yaml_value document;
     const glz::error_ctx ec = glz::read_yaml(document, input);
     if (ec) {
-      size_t at = 1;
+      size_t at = 1 + stream.lead_lines;
       const size_t stop = std::min(ec.count, input.size());
       for (size_t i = 0; i < stop; ++i) at += input[i] == '\n';
       // Glaze names the kind of error, as in "syntax_error".

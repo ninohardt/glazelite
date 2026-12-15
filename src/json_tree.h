@@ -44,7 +44,7 @@ class json_tree_reader {
     if (p_ == e_ || *p_ != '"') bad();
     const char* const start = ++p_;
     while (p_ < e_ && *p_ != '"') {
-      if (*p_ == '\\') ++p_;
+      if (*p_ == '\\' && ++p_ == e_) bad();
       ++p_;
     }
     if (p_ >= e_) bad();

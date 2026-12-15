@@ -6078,13 +6078,13 @@ namespace glz
                               ++line;
                            }
                            auto rest = line;
-                           while (rest != end && *rest == '\t') ++rest;
+                           while (rest != end && (*rest == ' ' || *rest == '\t')) ++rest;
                            const bool comment = rest != end && *rest == '#';
                            if (comment) {
                               while (rest != end && *rest != '\n' && *rest != '\r') ++rest;
                            }
-                           // An empty line, as before, or a line that holds a comment only
-                           if ((comment || rest == peek) && rest != end && (*rest == '\n' || *rest == '\r')) {
+                           // An empty line, as before, or a line of blanks or of a comment only
+                           if (rest != end && (*rest == '\n' || *rest == '\r')) {
                               yaml::skip_newline(rest, end);
                               peek = rest;
                               continue;

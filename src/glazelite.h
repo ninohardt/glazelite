@@ -42,7 +42,7 @@ namespace glazelite {
 // scopes that own C++ resources.
 
 struct interrupted : std::runtime_error {
-  interrupted() : std::runtime_error("JSON operation interrupted") {}
+  interrupted() : std::runtime_error("operation interrupted") {}
 };
 
 inline void check_interrupt_fn(void*) { R_CheckUserInterrupt(); }

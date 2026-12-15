@@ -66,7 +66,7 @@ computer.
 An array of dates becomes a \code{Date} vector, and a key that holds a date in
 every table of an array of tables becomes a \code{Date} column. An array of
 arrays of dates becomes a list with one \code{Date} vector for each inner
-array, because a matrix cannot hold dates. An array that mixes dates with
+array, at any depth, because a matrix cannot hold dates. An array that mixes dates with
 other strings, or dates with dates that have a time, holds them as
 strings, written as in the document. An integer outside the range of R's
 integers becomes a double, as in \code{\link[=fromJSON]{fromJSON()}}.
