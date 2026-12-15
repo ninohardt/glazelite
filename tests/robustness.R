@@ -663,6 +663,37 @@ for (d in frames[vapply(frames, function(x) nrow(x) > 0, TRUE)]) {
 }
 unlink(out)
 
+## ---- numbers must not depend on the locale ---------------------------------
+# R starts with the "C" locale for numbers, but Sys.setlocale() and libraries
+# loaded into the session can change it. Under a locale with a decimal comma,
+# a rounded number was written as "1,23e-07", which is two numbers in JSON,
+# and the fraction of a second in a TOML time was dropped. The check runs
+# where such a locale exists.
+local({
+  x <- c(1.23e-7, pi * 1e10, 1.5, 2^31 + 0.5, 1e300, -1.234e-6)
+  values <- function() list(
+    json(x, digits = 3), json(x, digits = I(3)), json(x, digits = 12), json(x, digits = NA),
+    json(x, digits = 3, always_decimal = TRUE), json(data.frame(a = x), digits = I(4)),
+    as.character(toTOML(list(x = x), digits = 3)), as.character(toTOML(list(x = x))),
+    as.character(toYAML(list(x = x), digits = I(3))), as.character(toYAML(list(x = x))),
+    as.numeric(fromTOML("d = 2024-01-02T03:04:05.25Z")$d),
+    fromJSON("[1.5,2.25e3,1e-7]"), fromTOML("x = [1.5, 2.25e3, 1e-7]")$x, fromYAML("x: [1.5, 2.25e3, 1.0e-7]")$x)
+  expected <- values()
+  check(identical(expected[[2]], "[1.23e-07,3.14e+10,1.5,2.15e+09,1e+300,-1.23e-06]"), "significant digits")
+  check(identical(expected[[11]], 1704164645.25), "fraction of a second in a TOML time")
+  old <- Sys.getlocale("LC_NUMERIC")
+  for (locale in c("de_DE.UTF-8", "German_Germany.utf8", "de_DE", "German", "fr_FR.UTF-8")) {
+    if (!nzchar(suppressWarnings(Sys.setlocale("LC_NUMERIC", locale)))) next
+    comma <- identical(Sys.localeconv()[["decimal_point"]], ",")
+    got <- tryCatch(values(), error = function(e) conditionMessage(e))
+    suppressWarnings(Sys.setlocale("LC_NUMERIC", old))
+    if (comma) {
+      check(identical(got, expected), "numbers are written or read differently under a locale with a decimal comma")
+      break
+    }
+  }
+})
+
 ## ---- optional: the reader under gctorture ----------------------------------
 # Slow, so it only runs when GLAZELITE_TEST_GCTORTURE is set. Parsing with a
 # garbage collection at every allocation exposes R objects that are not

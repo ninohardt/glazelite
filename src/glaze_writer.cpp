@@ -944,6 +944,25 @@ class writer {
     number_rounded(v);
   }
 
+  // snprintf() writes the decimal separator of the C locale that is in force.
+  // R starts with the "C" locale for numbers, but Sys.setlocale() and
+  // libraries loaded into the session can change it, and "1,5" is two numbers
+  // in JSON. Whatever stands where the point belongs becomes one point; a
+  // separator can be longer than one byte. `v` is finite, so the text holds
+  // no letters other than the exponent's.
+  static int point_as_decimal_separator(char* buf, int len) noexcept {
+    int out = 0;
+    for (int i = 0; i < len; ++i) {
+      const char c = buf[i];
+      if ((c >= '0' && c <= '9') || c == '-' || c == '+' || c == 'e' || c == 'E' || c == '.') {
+        buf[out++] = c;
+      } else if (out == 0 || buf[out - 1] != '.') {
+        buf[out++] = '.';
+      }
+    }
+    return out;
+  }
+
   void number_rounded(double v) {
     // Rounded output follows jsonlite: fixed notation for ordinary values,
     // and a number of significant digits for very large or small ones.
@@ -959,6 +978,7 @@ class writer {
       const double significant = std::fmin(17.0, std::fmax(1.0, magnitude) + opt_.digits);
       len = std::snprintf(buf, sizeof(buf), "%.*g", static_cast<int>(significant), v);
     }
+    len = point_as_decimal_separator(buf, len);
     if (opt_.always_decimal) {
       bool all_digits = true;
       for (int i = 0; i < len; ++i) {

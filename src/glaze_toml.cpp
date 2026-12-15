@@ -126,7 +126,13 @@ double parse_clock(const char*& p, const char* e) noexcept {
       const char* q = digits;
       while (q < e && is_digit(*q)) ++q;
       if (q == digits) return -1;
-      seconds += std::strtod(("0." + std::string(digits, q)).c_str(), nullptr);
+      // Not strtod(): it expects the decimal separator of the C locale that
+      // is in force, which R code and loaded libraries can change.
+      const std::string text = "0." + std::string(digits, q);
+      double fraction = 0;
+      const auto res = glz::from_chars<true>(text.data(), text.data() + text.size(), fraction);
+      if (res.ec != std::errc{}) return -1;
+      seconds += fraction;
       p = q;
     }
   }
