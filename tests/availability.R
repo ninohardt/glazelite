@@ -13,7 +13,7 @@ cat("glazelite_available():", available, "\n")
 # as in this package's own continuous integration, GLAZELITE_REQUIRE_BACKEND
 # turns it into a failure.
 if (!available && nzchar(Sys.getenv("GLAZELITE_REQUIRE_BACKEND"))) {
-  stop("this build has no JSON reader and writer, but GLAZELITE_REQUIRE_BACKEND is set")
+  stop("this build has no readers and writers, but GLAZELITE_REQUIRE_BACKEND is set")
 }
 if (available && nzchar(Sys.getenv("GLAZELITE_REQUIRE_FALLBACK"))) {
   stop("the forced fallback test unexpectedly built the JSON backend")

@@ -8,8 +8,8 @@
 # Apple clang 16 and passes -std=gnu++23, while packages are compiled with
 # Apple clang 14, which knows that standard only as -std=gnu++2b.
 #
-# In that case the package is compiled as C++17 without its JSON reader and
-# writer, as it is where the C++ standard library is too old (see
+# In that case the package is compiled as C++17 without its readers and
+# writers, as it is where the C++ standard library is too old (see
 # src/glazelite.h and ?glazelite_available). Any other problem is left to
 # the normal build, which reports it.
 
@@ -35,7 +35,7 @@ if test -n "${CXX23}" && test -n "${CXX23STD}"; then
     else
       echo "configure: the C++23 compiler '${CXX23}' rejects the flag '${CXX23STD}':"
       sed -e 's/^/configure:   /' -e 5q conftest.log
-      echo "configure: building glazelite as C++17 without its JSON reader and writer;"
+      echo "configure: building glazelite as C++17 without its readers and writers;"
       echo "configure: see ?glazelite_available"
       cxx_std=CXX17
       defs=' -DGLAZELITE_NO_CXX23'
