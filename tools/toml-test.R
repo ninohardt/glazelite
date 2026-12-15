@@ -70,7 +70,10 @@ differ <- function(want, got, at = "$") {
       } else FALSE,
       float = is.double(got) && length(got) == 1L && is.null(attributes(got)) &&
         (if (grepl("nan", value)) is.nan(got) else got == as.numeric(value)),
-      "date-local" = inherits(got, "Date") && length(got) == 1L && identical(format(got), value),
+      # By value: format() writes the year 1 as "0001" on Windows and as "1"
+      # on Linux.
+      "date-local" = inherits(got, "Date") && length(got) == 1L &&
+        identical(as.numeric(got), as.numeric(as.Date(value))),
       datetime = inherits(got, "POSIXct") && length(got) == 1L &&
         identical(attr(got, "tzone"), "UTC") && isTRUE(abs(as.numeric(got) - instant(value)) < 1e-6),
       "datetime-local" = {

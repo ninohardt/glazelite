@@ -57,6 +57,11 @@ class output {
   output(const output&) = delete;
   output& operator=(const output&) = delete;
 
+  // The error for text beyond the size of an R string. toTOML() and toYAML()
+  // set their own, because the text is not JSON for the caller and
+  // write_json() is no way out.
+  void too_large(const char* message) { too_large_ = message; }
+
   ~output() { std::free(buf_); }
 
   bool file_mode() const noexcept { return file_mode_; }
@@ -115,7 +120,7 @@ class output {
       file_.flush();
       if (!file_) throw std::runtime_error("error finishing JSON file");
     } else if (size() > static_cast<size_t>(INT_MAX)) {
-      throw std::runtime_error("JSON exceeds R's string-size limit; use write_json()");
+      throw std::runtime_error(too_large_);
     }
   }
 
@@ -136,13 +141,13 @@ class output {
     }
     const size_t used = static_cast<size_t>(cur_ - buf_);
     if (used > static_cast<size_t>(INT_MAX))
-      throw std::runtime_error("JSON exceeds R's string-size limit; use write_json()");
+      throw std::runtime_error(too_large_);
     // Callers reserve a worst case (tens of kilobytes) before writing far
     // less, so room is granted beyond INT_MAX; the length actually written is
     // checked above on the next call and in finish() / to_r_string().
     const size_t limit = static_cast<size_t>(INT_MAX) + kReserveSlack;
     if (need > limit - used)
-      throw std::runtime_error("JSON exceeds R's string-size limit; use write_json()");
+      throw std::runtime_error(too_large_);
     size_t next_cap = cap_;
     const size_t required = used + need;
     while (next_cap < required) {
@@ -161,6 +166,7 @@ class output {
   }
 
   bool file_mode_;
+  const char* too_large_ = "JSON exceeds R's string-size limit; use write_json()";
   std::ofstream file_;
   char* buf_ = nullptr;
   char* cur_ = nullptr;
@@ -1939,6 +1945,8 @@ SEXP warn_row_column(SEXP result, bool replaced) {
 std::string glazelite::write_generated_json(SEXP x, SEXP opts, bool& row_column_replaced) {
   const options opt(opts);
   output out(nullptr, false, estimate_size(x));
+  out.too_large(opt.toml ? "the TOML text exceeds R's string-size limit"
+                         : "the YAML text exceeds R's string-size limit");
   writer w(out, opt);
   w.value(x);
   out.finish();
