@@ -1,9 +1,8 @@
 <!--
-Draft for 0.3.0, prepared 2026-12-15. Before the submission:
-  * fill in the win-builder line of "Test environments" from its result
-    mail (the other entries are runs of 2026-12-15 on this tree);
+Draft for 0.3.0, prepared 2026-12-15, test environments complete on
+2026-12-16 for commit abd4028. Before the submission:
   * check "Reverse dependencies" against CRAN on that day;
-  * check the dates and the NOTE text against the final check output.
+  * check "Days since last update" against the final check output.
 -->
 
 ## Submission
@@ -39,16 +38,18 @@ faster `stream_in()` with a `handler`, and a new argument `encoding` of
 0 errors | 0 warnings | 1 note
 
 * checking CRAN incoming feasibility ... NOTE
-  Days since last update
+  Days since last update: 2
+  Possibly misspelled words in DESCRIPTION: TOML
 
-  See "Submission" above.
+  For the days since the last update, see "Submission" above. TOML is the
+  name of a configuration file format and is spelled correctly.
 
 ## Test environments
 
 * Windows 10 x64, R 4.5.2 and R 4.6.2, Rtools45 (GCC 14.2.0), local
 * Ubuntu 24.04, R 4.5.1, GCC 13.3.0, local; also built with
   `-fsanitize=address,undefined`, all tests without a report
-* TODO win-builder, R-devel (uploaded 2026-12-15, result not read yet)
+* win-builder, R-devel (2026-12-15 r91103 ucrt), GCC 14.3.0
 * GitHub Actions: Ubuntu (R-devel, release, oldrel-1; GCC 15.2.0), macOS
   arm64 (R release, Apple clang 21.0.0), Windows (R release)
 * R-hub, R-devel: gcc15, gcc16, clang20, clang23 (with libc++),
