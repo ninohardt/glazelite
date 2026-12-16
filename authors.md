@@ -27,7 +27,7 @@
 ## Citation
 
 Source:
-[`DESCRIPTION`](https://github.com/ninohardt/glazelite/blob/main/DESCRIPTION)
+[`DESCRIPTION`](https://github.com/ninohardt/glazelite/blob/v0.3.0/DESCRIPTION)
 
 Hardt N (2026). *glazelite: Fast JSON, Plus TOML and YAML, with the
 'Glaze' C++ Library*. R package version 0.3.0,
