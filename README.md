@@ -2,6 +2,7 @@
 
 <!-- badges: start -->
 [![CRAN status](https://www.r-pkg.org/badges/version/glazelite)](https://CRAN.R-project.org/package=glazelite)
+[![CRAN downloads](https://cranlogs.r-pkg.org/badges/glazelite)](https://CRAN.R-project.org/package=glazelite)
 [![R-CMD-check](https://github.com/ninohardt/glazelite/actions/workflows/R-CMD-check.yaml/badge.svg)](https://github.com/ninohardt/glazelite/actions/workflows/R-CMD-check.yaml)
 <!-- badges: end -->
 
