@@ -428,15 +428,20 @@ resolved. Text that holds several documents is an error, and a key that a
 mapping gives more than once keeps its last value, as in `fromJSON()`, with a
 warning that names it.
 
-The reader is Glaze's, with two changes that Glaze does not have: a value
-that starts like a number and goes on, such as `30 days` or `1,000`, is a
-string and not a syntax error (a pull request that Glaze has not merged yet),
-and the content below an anchor that stands alone on its line is read as the
-value of that anchor. Of the 402 tests of the public
+The reader is Glaze's, with changes that Glaze does not have: a value that
+starts like a number and goes on, such as `30 days` or `1,000`, is a string
+and not a syntax error (a pull request that Glaze has not merged yet); the
+content below an anchor that stands alone on its line is read as the value of
+that anchor; only the numbers of the YAML 1.2 core schema are numbers, so
+`1_000` and `0b11` are strings; a block scalar that ends the text without a
+line break gets none; and a flow sequence may hold single pairs, as in
+`[a: 1, b: 2]`. Of the 402 tests of the public
 [yaml-test-suite](https://github.com/yaml/yaml-test-suite) it rejects all 94
-invalid documents and reads all 256 valid documents that have a JSON form as
-expected; the 18 valid streams of several documents are the error described
-above. Mappings and sequences can be nested 64 levels deep.
+invalid documents and reads 254 of the 256 valid documents that have a JSON
+form as expected; the 18 valid streams of several documents are the error
+described above. The other two end in a block scalar without a final line
+break: the suite expects one at its end, and glazelite, like the yaml package,
+adds none. Mappings and sequences can be nested 64 levels deep.
 
 ```r
 config <- list(
@@ -498,7 +503,8 @@ The bundled Glaze headers are pinned to commit
 `c5ed7ddc249a2c3d15ede60f985adf447aa11ed3` under `inst/include/glaze`. Only
 the headers needed for JSON, TOML and YAML are included, and pragmas that
 suppress compiler diagnostics are removed to comply with CRAN policy. The
-YAML reader carries two changes that upstream does not have; they are
+YAML reader carries changes that upstream does not have (one from an upstream
+pull request that is not merged, four of glazelite's own); they are
 described in `inst/COPYRIGHTS` and kept as patches in `tools/glaze-patches`.
 `tools/vendor-glaze.R` reproduces all of this from a Glaze checkout.
 

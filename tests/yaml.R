@@ -660,6 +660,65 @@ check(identical(fromYAML("a: &x\n  \n  1\nb: *x\n"), list(a = 1L, b = 1L)), "anc
 check(identical(fromYAML("a: &x\n  \t \n  1\nb: *x\n"), list(a = 1L, b = 1L)), "anchor, line of spaces and tabs, value")
 check(identical(fromYAML("a: &x\n\n  # c\n \n  [1, 2]\nb: *x\n"), list(a = 1:2, b = 1:2)), "anchor, blank and comment lines, value")
 
+# ---- found by a second review before 0.3.0 ----------------------------------------
+
+# Only the numbers of the core schema are numbers; the whole scalar must match.
+local({
+  strings <- c("001_002", "1_000", "1__0", "1_", "0b11", "0B11", "0O17", "0o_17", "0X1F", "0x_1F",
+               "0x1_F", "0x1g", "-0x1F", "+0x1F", "-0o17", "1_000.5", "1e3_0", "0o8", "0x", "1e", "-.nan")
+  for (s in strings)
+    check(identical(fromYAML(paste0("v: ", s))$v, s), paste("not a number of the core schema:", s))
+  check(identical(fromYAML("[0b11, 1_000]"), c("0b11", "1_000")), "YAML 1.1 numbers in a flow sequence")
+  check(identical(names(fromYAML("0b11: a\n1_0: b\n")), c("0b11", "1_0")), "YAML 1.1 numbers as keys")
+  numbers <- list("123" = 123L, "-123" = -123L, "+123" = 123L, "001" = 1L, "0o17" = 15L, "0x1F" = 31L,
+                  "0x1f" = 31L, "1.5" = 1.5, "1." = 1, "-1." = -1, ".5" = 0.5, "+.5" = 0.5, "1e3" = 1000,
+                  "1E3" = 1000, "1e+3" = 1000, "1.5e-3" = 0.0015, "-0" = 0L, "0xFFFFFFFFFFFFFFFF" = 18446744073709551615)
+  for (s in names(numbers))
+    check(identical(fromYAML(paste0("v: ", s))$v, numbers[[s]]), paste("a number of the core schema:", s))
+})
+
+# A block scalar takes a line break at its end only where the input has one.
+local({
+  for (op in c("|", "|+", ">", ">+", "|-", ">-")) {
+    check(identical(fromYAML(paste0("text: ", op, "\n  abc"))$text, "abc"), paste("block scalar without a final line break:", op))
+    check(identical(fromYAML(paste0("text: ", op, "\n  abc\n  def"))$text, if (op %in% c(">", ">+", ">-")) "abc def" else "abc\ndef"),
+          paste("block scalar of two lines without a final line break:", op))
+  }
+  check(identical(fromYAML("text: |\n  abc\n")$text, "abc\n"), "literal block scalar with a final line break")
+  check(identical(fromYAML("text: |+\n  abc\n\n")$text, "abc\n\n"), "kept block scalar with an empty line")
+  check(identical(fromYAML("text: |+\n  abc\n  ")$text, "abc\n"), "kept block scalar, then blanks without a line break")
+  check(identical(fromYAML("text: >\n  abc\n")$text, "abc\n"), "folded block scalar with a final line break")
+  check(identical(fromYAML("text: |-\n  abc\n")$text, "abc"), "stripped block scalar with a final line break")
+  check(identical(fromYAML("a: |\n  abc\nb: 1"), list(a = "abc\n", b = 1L)), "block scalar followed by a key")
+  check(identical(fromYAML("|\n abc"), "abc"), "block scalar as the document, without a final line break")
+  check(identical(fromYAML("text: |\n  abc\r\n")$text, "abc\n"), "block scalar with a final CR LF")
+})
+
+# Single pairs in a flow sequence, as in YAML 1.2.2 example 7.14.
+local({
+  check(identical(fromYAML("x: [a: 1, b: 2]", simplifyVector = FALSE), list(x = list(list(a = 1L), list(b = 2L)))),
+        "single pairs in a flow sequence")
+  check(identical(fromYAML("x: [a: 1, b: 2, c]", simplifyVector = FALSE), list(x = list(list(a = 1L), list(b = 2L), "c"))),
+        "single pairs and a scalar in a flow sequence")
+  check(identical(fromYAML("[a: [1, 2], b: {c: d}]", simplifyVector = FALSE),
+                  list(list(a = list(1L, 2L)), list(b = list(c = "d")))), "single pairs with collections as values")
+  check(identical(fromYAML("[1: x, true: y]", simplifyVector = FALSE), list(list(`1` = "x"), list(`true` = "y"))),
+        "single pairs with keys that are not strings")
+  check(identical(fromYAML("[[1, 2]: x]", simplifyVector = FALSE), list(list(`[1,2]` = "x"))),
+        "single pair with a sequence as its key")
+  check(identical(fromYAML("x: [a: 1, b: 2]"), list(x = data.frame(a = c(1L, NA), b = c(NA, 2L)))),
+        "single pairs in a flow sequence, simplified")
+  check(identical(fromYAML("[a: 1, c, b: 2]", simplifyVector = FALSE), list(list(a = 1L), "c", list(b = 2L))),
+        "single pairs around a scalar")
+  check(identical(fromYAML("{x: [a: 1, b: 2]}", simplifyVector = FALSE), list(x = list(list(a = 1L), list(b = 2L)))),
+        "single pairs in a flow sequence in a flow mapping")
+  check(identical(fromYAML("[a: 1, a: 2]", simplifyVector = FALSE), list(list(a = 1L), list(a = 2L))),
+        "single pairs with the same key")
+  check(nzchar(message_of(fromYAML("x: [a\n: 1]"))), "a single pair that spans lines")
+  check(nzchar(message_of(fromYAML("[a: b: c]"))), "a single pair whose value is a pair")
+  check(nzchar(message_of(fromYAML("[a: 1, b: c: d]"))), "a second single pair whose value is a pair")
+})
+
 if (length(problems)) {
   stop("failed checks:\n", paste0("  - ", problems, collapse = "\n"), call. = FALSE)
 }

@@ -1159,11 +1159,41 @@ class writer {
     return !R_IsNA(v.reals ? v.reals[i] : REAL_ELT(v.x, i));
   }
 
-  static bool is_missing(const vec& v, R_xlen_t i) {
+  // Whether the label of this factor code is NA, a level made with addNA().
+  // It is written as a missing value unless factors are written as integers.
+  bool na_level(const vec& v, int code) const {
+    return !opt_.factor_integer && code >= 1 && code <= v.nlevels &&
+           STRING_ELT(v.levels, code - 1) == NA_STRING;
+  }
+
+  // A cell of a list column that holds a single missing value (but not NaN),
+  // which toTOML() leaves out of its row like NULL.
+  static bool missing_cell(SEXP x) {
+    if (XLENGTH(x) != 1) return false;
+    switch (TYPEOF(x)) {
+      case LGLSXP: return LOGICAL_ELT(x, 0) == NA_LOGICAL;
+      case INTSXP: {
+        const int code = INTEGER_ELT(x, 0);
+        if (code == NA_INTEGER) return true;
+        if (!Rf_isFactor(x)) return false;
+        SEXP levels = Rf_getAttrib(x, R_LevelsSymbol);
+        return TYPEOF(levels) == STRSXP && code >= 1 && code <= XLENGTH(levels) &&
+               STRING_ELT(levels, code - 1) == NA_STRING;
+      }
+      case REALSXP: return R_IsNA(REAL_ELT(x, 0));
+      case STRSXP: return STRING_ELT(x, 0) == NA_STRING;
+      default: return false;
+    }
+  }
+
+  bool is_missing(const vec& v, R_xlen_t i) const {
     switch (v.k) {
       case kind::lgl: return (v.ints ? v.ints[i] : LOGICAL_ELT(v.x, i)) == NA_LOGICAL;
-      case kind::integer:
-      case kind::factor: return (v.ints ? v.ints[i] : INTEGER_ELT(v.x, i)) == NA_INTEGER;
+      case kind::integer: return (v.ints ? v.ints[i] : INTEGER_ELT(v.x, i)) == NA_INTEGER;
+      case kind::factor: {
+        const int code = v.ints ? v.ints[i] : INTEGER_ELT(v.x, i);
+        return code == NA_INTEGER || na_level(v, code);
+      }
       case kind::str:
 #if defined(R_VERSION) && R_VERSION >= R_Version(4, 5, 0)
         return (v.strs ? v.strs[i] : STRING_ELT(v.x, i)) == NA_STRING;
@@ -1630,7 +1660,7 @@ class writer {
         }
         case kind::factor: {
           const int code = v.ints ? v.ints[row] : INTEGER_ELT(v.x, row);
-          if (code == NA_INTEGER) continue;
+          if (code == NA_INTEGER || na_level(v, code)) continue;
           if (code < 1 || code > v.nlevels) throw std::runtime_error("invalid factor level");
           first = false;
           if (opt_.factor_integer) {
@@ -1728,8 +1758,11 @@ class writer {
       // row lacks it.
       if (plain && !values && !opt_.na_string && !opt_.yaml && is_missing(col.v, row) &&
           !toml_keeps(col.v, row)) continue;
-      // TOML has no null: a NULL cell of a list column is left out as well.
-      if (opt_.toml && col.is_list && VECTOR_ELT(col.x, row) == R_NilValue) continue;
+      // TOML has no null: a cell of a list column that is NULL or a single
+      // missing value is left out as well.
+      if (opt_.toml && col.is_list &&
+          (VECTOR_ELT(col.x, row) == R_NilValue || missing_cell(VECTOR_ELT(col.x, row))))
+        continue;
       begin_field(col);
       if (col.nested) {
         // A data-frame column contributes its own row as a nested record.

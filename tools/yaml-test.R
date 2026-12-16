@@ -23,6 +23,11 @@
 #   * A stream without a document gives NULL.
 #   * Whatever is read is written by toYAML() so that fromYAML() reads the
 #     same object from that text, also for the tests without 'in.json'.
+#   * One documented rule of glazelite differs from the suite: a block scalar
+#     that ends the text without a line break has none at its end, as in the
+#     'yaml' package (libyaml). The suite expects one there (JEF9/02,
+#     L24T/01). For a test whose text ends without a line break, a string
+#     that the suite has with one "\n" more passes, and is counted apart.
 # A valid test without 'in.json' has keys that are not strings, or tags that
 # JSON cannot express. It has no expectation here; the script reports how
 # many of them are read.
@@ -38,7 +43,8 @@ cat("glazelite", as.character(packageVersion("glazelite")), "from", find.package
     "\nyaml-test-suite,", length(files), "tests\n")
 
 # The first difference between the expectation and the result, or "".
-differ <- function(want, got, at = "$") {
+# `eof`: a string may lack one final "\n" of the expectation (see above).
+differ <- function(want, got, at = "$", eof = FALSE) {
   if (is.null(want)) return(if (is.null(got)) "" else sprintf("%s: expected null", at))
   if (is.list(want)) {
     if (!is.list(got) || inherits(got, "data.frame")) return(sprintf("%s: expected a container", at))
@@ -46,7 +52,7 @@ differ <- function(want, got, at = "$") {
     if (is.null(names(want))) {
       if (length(got) && !is.null(names(got))) return(sprintf("%s: expected a sequence", at))
       for (i in seq_along(want)) {
-        d <- differ(want[[i]], got[[i]], sprintf("%s[%d]", at, i))
+        d <- differ(want[[i]], got[[i]], sprintf("%s[%d]", at, i), eof)
         if (nzchar(d)) return(d)
       }
       return("")
@@ -56,13 +62,14 @@ differ <- function(want, got, at = "$") {
     for (i in seq_along(want)) {
       # By position, because `[[` does not find the empty name.
       key <- names(want)[i]
-      d <- differ(want[[i]], got[[match(key, names(got))]], paste0(at, ".", key))
+      d <- differ(want[[i]], got[[match(key, names(got))]], paste0(at, ".", key), eof)
       if (nzchar(d)) return(d)
     }
     return("")
   }
   same <- if (is.character(want)) {
-    is.character(got) && identical(enc2utf8(got), enc2utf8(want))
+    is.character(got) && (identical(enc2utf8(got), enc2utf8(want)) ||
+                            (eof && identical(paste0(enc2utf8(got), "\n"), enc2utf8(want))))
   } else if (is.logical(want)) {
     identical(got, want)
   } else {
@@ -77,6 +84,9 @@ results <- lapply(files, function(file) {
   dir <- dirname(path)
   json <- file.path(dir, "in.json")
   invalid <- file.exists(file.path(dir, "error"))
+  size <- file.size(path)
+  ends_open <- size > 0 && !identical(readBin(path, "raw", size)[size], as.raw(10L))
+  note <- NA_character_
   warned <- FALSE
   got <- withCallingHandlers(
     tryCatch(readYAML(path, simplifyVector = FALSE), error = function(e) e),
@@ -107,6 +117,10 @@ results <- lapply(files, function(file) {
       paste("rejected:", conditionMessage(got))
     } else {
       d <- tryCatch(differ(want, got), error = function(e) paste("comparison failed:", conditionMessage(e)))
+      if (nzchar(d) && ends_open && !nzchar(differ(want, got, eof = TRUE))) {
+        d <- ""
+        note <- "block scalar at the end of the text without a line break: none (the suite has one)"
+      }
       if (nzchar(d)) {
         paste("wrong value:", d)
       } else {
@@ -134,7 +148,7 @@ results <- lapply(files, function(file) {
       else if (identical(back, got)) "pass" else "read back as another object"
     }
   }
-  list(name = dirname(file), kind = kind, verdict = verdict, warned = warned, turn = turn)
+  list(name = dirname(file), kind = kind, verdict = verdict, warned = warned, turn = turn, note = note)
 })
 
 kind <- vapply(results, `[[`, "", "kind")
@@ -149,6 +163,11 @@ cat(sprintf("valid, no JSON form (no expectation):       %d read, %d several doc
             sum(verdict[free] == "read"), sum(verdict[free] == "several documents"),
             sum(startsWith(verdict[free], "rejected"))))
 cat("tests that gave the warning for a repeated key:", sum(vapply(results, `[[`, NA, "warned")), "\n")
+notes <- vapply(results, `[[`, "", "note")
+if (any(!is.na(notes))) {
+  cat("Passing tests that were compared by glazelite's documented rules:\n")
+  for (i in which(!is.na(notes))) cat(sprintf("  %s | %s\n", results[[i]]$name, notes[i]))
+}
 turn <- vapply(results, `[[`, "", "turn")
 cat(sprintf("read, then written and read back the same: %d of %d\n", sum(turn == "pass", na.rm = TRUE), sum(!is.na(turn))))
 turned <- which(!is.na(turn) & turn != "pass")

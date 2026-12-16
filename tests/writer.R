@@ -134,3 +134,16 @@ ctrl <- "a\x01b\x1fc\bd\fe\nf\rg\th\"i\\j"
 stopifnot(validate(toJSON(ctrl)), identical(fromJSON(toJSON(ctrl)), ctrl))
 df_ctrl <- data.frame(id = 1:2, s = c(ctrl, "plain-ascii-123"), stringsAsFactors = FALSE)
 stopifnot(identical(fromJSON(toJSON(df_ctrl)), df_ctrl))
+
+# A factor level that is NA (made with addNA()) is a missing value, as in
+# jsonlite: left out of a record unless factors are written as integers.
+na_level <- data.frame(id = 1:2)
+na_level$v <- addNA(factor(c("A", NA)))
+stopifnot(identical(json(na_level), '[{"id":1,"v":"A"},{"id":2}]'))
+stopifnot(identical(json(na_level, pretty = TRUE),
+                    '[\n  {\n    "id": 1,\n    "v": "A"\n  },\n  {\n    "id": 2\n  }\n]'))
+stopifnot(identical(json(na_level, na = "string"), '[{"id":1,"v":"A"},{"id":2,"v":"NA"}]'))
+stopifnot(identical(json(na_level, factor = "integer"), '[{"id":1,"v":1},{"id":2,"v":2}]'))
+stopifnot(identical(json(na_level, dataframe = "columns"), '{"id":[1,2],"v":["A",null]}'))
+stopifnot(identical(json(na_level, dataframe = "values"), '[[1,"A"],[2,null]]'))
+stopifnot(identical(json(na_level$v), '["A",null]'))

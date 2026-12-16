@@ -607,14 +607,19 @@ stream_in <- function(con, handler = NULL, pagesize = 500L, verbose = FALSE,
     # Simplification needs all records at once, so parse them together.
     records <- .Call(glazelite_from_ndjson, .read_ndjson_lines(con, mark = mark),
                      simplifyVector, simplifyDataFrame, simplifyMatrix,
-                     nestedDataFrame)
+                     nestedDataFrame, 0)
     return(if (is.null(records)) data.frame() else records)
   }
+  # Records on the pages before, so that an error names a record by its
+  # number in the input and not within its page. A line that holds nothing
+  # but JSON whitespace is no record.
+  seen <- 0
   repeat {
     lines <- .read_ndjson_lines(con, pagesize, mark)
     if (!length(lines)) break
     page <- .Call(glazelite_from_ndjson, lines, simplifyVector,
-                  simplifyDataFrame, simplifyMatrix, nestedDataFrame)
+                  simplifyDataFrame, simplifyMatrix, nestedDataFrame, seen)
+    seen <- seen + sum(grepl("[^ \t\r\n]", lines, useBytes = TRUE))
     if (!is.null(page)) handler(page)
   }
   invisible(NULL)

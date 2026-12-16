@@ -60,6 +60,10 @@ written without an offset, such as \verb{1979-05-27T07:32:00}, is read as if
 it were UTC, so that the result does not depend on the time zone of the
 computer.
 \item A time of day alone, such as \code{07:32:00}, stays a string.
+\item The second 60 is a leap second and is read as the first second of the
+next minute, as \code{\link[=as.POSIXct]{as.POSIXct()}} reads it. In a date and time with an
+offset it must be 23:59:60 in UTC on the last day of a month, as RFC
+3339 requires; elsewhere it is an error.
 \item The floats \code{inf} and \code{nan} become \code{Inf} and \code{NaN}.
 }
 

@@ -3197,17 +3197,23 @@ extern "C" SEXP glazelite_from_json(SEXP txt, SEXP simplify_vector,
 
 // Parses one JSON document per element of `lines` and converts them as if
 // they were the elements of one JSON array. Blank lines are skipped. Returns
-// NULL when there is no record.
+// NULL when there is no record. `record_base` is the number of records that
+// came before these lines, for the record numbers in error messages when a
+// connection is read page by page.
 extern "C" SEXP glazelite_from_ndjson(SEXP lines, SEXP simplify_vector,
                                       SEXP simplify_data_frame, SEXP simplify_matrix,
-                                      SEXP nested_data_frame) {
+                                      SEXP nested_data_frame, SEXP record_base) {
   return glazelite::guarded([&]() -> SEXP {
     if (TYPEOF(lines) != STRSXP)
       throw std::runtime_error("lines must be a character vector");
+    if (TYPEOF(record_base) != REALSXP || XLENGTH(record_base) != 1 ||
+        !(REAL(record_base)[0] >= 0) || REAL(record_base)[0] > 9e15)
+      throw std::runtime_error("record_base must be a number of records");
     direct_parser parser(flag(simplify_vector, "simplifyVector"),
                          flag(simplify_data_frame, "simplifyDataFrame"),
                          flag(simplify_matrix, "simplifyMatrix"),
                          flag(nested_data_frame, "nestedDataFrame"));
+    parser.set_record_base(static_cast<size_t>(REAL(record_base)[0]));
     return parser.parse_ndjson(lines);
   });
 }

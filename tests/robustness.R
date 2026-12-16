@@ -547,6 +547,22 @@ local({
   check(identical(Encoding(plain[[1L]]$s[1L]), "UTF-8") && identical(charToRaw(plain[[1L]]$s[1L]), wide),
         "multi-byte text in a page is not UTF-8")
 
+  # An error on a later page of a compressed file or of a connection names
+  # the record by its number in the input, as for a plain file. Blank lines
+  # are no records.
+  bad <- charToRaw('1\n2\n\n  \nbad\n4\n')
+  con <- gzfile(zipped, "wb")
+  writeBin(bad, con)
+  close(con)
+  writeBin(bad, path)
+  for (pagesize in c(1L, 2L, 3L, 1000L)) for (source in c("plain", "compressed", "connection")) {
+    input <- switch(source, plain = path, compressed = zipped, connection = file(path))
+    msg <- message_of(stream_in(input, handler = function(page) NULL, pagesize = pagesize))
+    check(identical(msg, "invalid JSON in record 3"),
+          sprintf("record number of an error, %s, pagesize %d", source, pagesize))
+  }
+  writeBin(text, path)  # what the checks below read
+
   # `encoding`: a file that is not UTF-8 is converted while it is read.
   for (bad in list(NA_character_, c("UTF-8", "latin1"), 1, "", NULL)) {
     check(fails(stream_in(path, encoding = bad)), "an invalid encoding argument is accepted")
@@ -620,7 +636,8 @@ check(fails(validate(bytes_json)), "validate() accepted bytes-encoded string")
 ## ---- writer: fast and general code paths must agree ------------------------
 level_na <- addNA(factor(c("a", NA)))
 check(identical(json(level_na), '["a",null]'), "a factor level that is NA is not written as null")
-check(identical(json(data.frame(f = level_na)), '[{"f":"a"},{"f":null}]'), "NA factor level in a data frame")
+# In a record it is left out, as a missing value is and as jsonlite does.
+check(identical(json(data.frame(f = level_na)), '[{"f":"a"},{}]'), "NA factor level in a data frame")
 vec <- function(type, n) switch(type,
   int = sample(c(NA, 0L, .Machine$integer.max, sample(-1000:1000, 20)), n, TRUE), dbl = sample(c(NA, NaN, Inf, -Inf, sample(doubles, 30)), n, TRUE),
   lgl = sample(c(TRUE, FALSE, NA), n, TRUE), chr = sample(c(NA, "", "a b", "q\"q", "t\tn\n", "é☃", "c\x01d", strrep("L", 70)), n, TRUE),

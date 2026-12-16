@@ -14,6 +14,10 @@
 #'   it were UTC, so that the result does not depend on the time zone of the
 #'   computer.
 #' * A time of day alone, such as `07:32:00`, stays a string.
+#' * The second 60 is a leap second and is read as the first second of the
+#'   next minute, as [as.POSIXct()] reads it. In a date and time with an
+#'   offset it must be 23:59:60 in UTC on the last day of a month, as RFC
+#'   3339 requires; elsewhere it is an error.
 #' * The floats `inf` and `nan` become `Inf` and `NaN`.
 #'
 #' An array of dates becomes a `Date` vector, and a key that holds a date in
@@ -108,10 +112,12 @@ readTOML <- function(path, simplifyVector = TRUE,
 #'   with a time in UTC, to the microsecond.
 #' * A string is written in double quotes with the escapes of the format.
 #'
-#' TOML has no missing value. A cell of a data frame that is `NA`, or `NULL`
-#' in a list column, is left out of its row, as [toJSON()] leaves it out,
-#' and [fromTOML()] reads it back as missing. `NA` or `NULL` anywhere else
-#' is an error that names the member.
+#' TOML has no missing value. A cell of a data frame that is `NA` is left
+#' out of its row, as [toJSON()] leaves it out, and [fromTOML()] reads it
+#' back as missing. So is a cell of a list column that is `NULL` or a single
+#' `NA`, and a cell of a factor whose level is `NA` (made with [addNA()]).
+#' `NaN` is written as `nan`. `NA` or `NULL` anywhere else is an error that
+#' names the member, also an `NA` inside a longer vector in a list column.
 #'
 #' A member of a list that is a table, or an array of tables, can be written
 #' as a section (`[name]` or `[[name]]`). TOML has no place for a plain

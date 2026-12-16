@@ -59,10 +59,12 @@ with a time in UTC, to the microsecond.
 \item A string is written in double quotes with the escapes of the format.
 }
 
-TOML has no missing value. A cell of a data frame that is \code{NA}, or \code{NULL}
-in a list column, is left out of its row, as \code{\link[=toJSON]{toJSON()}} leaves it out,
-and \code{\link[=fromTOML]{fromTOML()}} reads it back as missing. \code{NA} or \code{NULL} anywhere else
-is an error that names the member.
+TOML has no missing value. A cell of a data frame that is \code{NA} is left
+out of its row, as \code{\link[=toJSON]{toJSON()}} leaves it out, and \code{\link[=fromTOML]{fromTOML()}} reads it
+back as missing. So is a cell of a list column that is \code{NULL} or a single
+\code{NA}, and a cell of a factor whose level is \code{NA} (made with \code{\link[=addNA]{addNA()}}).
+\code{NaN} is written as \code{nan}. \code{NA} or \code{NULL} anywhere else is an error that
+names the member, also an \code{NA} inside a longer vector in a list column.
 
 A member of a list that is a table, or an array of tables, can be written
 as a section (\verb{[name]} or \verb{[[name]]}). TOML has no place for a plain

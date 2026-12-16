@@ -64,7 +64,8 @@ in a list, and a missing value in a vector or a data frame.
 \item Numbers are integers and doubles as in \code{\link[=fromJSON]{fromJSON()}}, so an integer
 outside the range of R's integers becomes a double. \code{0x1F} and \verb{0o17}
 are integers, \code{.inf}, \code{-.inf} and \code{.nan} are \code{Inf}, \code{-Inf} and \code{NaN},
-and \code{1e3} is the number 1000.
+and \code{1e3} is the number 1000. Forms of YAML 1.1 are strings: \verb{1_000}
+(with an underscore), \verb{0b11} (binary), \code{-0x1F} and \code{0X1F}.
 \item Everything else is a string, and so are dates and times: YAML 1.2 has no
 type for them.
 }

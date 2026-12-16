@@ -36,7 +36,22 @@ that hold blanks or a comment only may come between the two. Without it Glaze re
 such a document with another structure, or rejects it. It will be dropped
 when the bundled commit reads these documents correctly.
 
-The third and the fourth change are kept as unified diffs in the source
+Three more changes, also in 'yaml/read.hpp' only, are by the glazelite
+authors as well and are not upstream changes:
+
+  * A plain value is a number only in a form of the YAML 1.2 core schema.
+    Glaze also read forms of YAML 1.1, such as '1_000' and '0b11', as
+    numbers; they are strings now.
+  * A literal or folded block scalar that ends the input without a line
+    break no longer gets one.
+  * A flow sequence may hold single 'key: value' pairs, as in
+    '[a: 1, b: 2]', also for the dynamic value type that glazelite reads
+    into. Glaze rejected a second such pair, and rejected the first for any
+    type but its own.
+
+They will be dropped when the bundled commit has them.
+
+The changes from the third on are kept as unified diffs in the source
 repository, in 'tools/glaze-patches'.
 
 Each changed line or block is marked with '[glazelite]'. The headers are

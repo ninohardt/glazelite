@@ -106,10 +106,23 @@ struct toml_stamp {
   double value = 0;
 };
 
+// The day of the month of a day counted from 1970-01-01, the inverse of
+// days_from_civil().
+unsigned day_of_month(int64_t z) noexcept {
+  z += 719468;
+  const int64_t era = (z >= 0 ? z : z - 146096) / 146097;
+  const unsigned doe = static_cast<unsigned>(z - era * 146097);
+  const unsigned yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;
+  const unsigned doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+  const unsigned mp = (5 * doy + 2) / 153;
+  return doy - (153 * mp + 2) / 5 + 1;
+}
+
 // Reads the time of day at `p`: HH:MM, HH:MM:SS or HH:MM:SS.fraction (TOML
 // 1.1 lets the seconds be left out). Returns the seconds since midnight and
-// moves `p` behind the time, or returns a negative number.
-double parse_clock(const char*& p, const char* e) noexcept {
+// moves `p` behind the time, or returns a negative number. `leap` tells
+// whether the second is 60.
+double parse_clock(const char*& p, const char* e, bool* leap = nullptr) noexcept {
   const int h = two_digits(p, e);
   if (h < 0 || h > 23 || e - p < 3 || p[2] != ':') return -1;
   const int m = two_digits(p + 3, e);
@@ -119,6 +132,7 @@ double parse_clock(const char*& p, const char* e) noexcept {
   if (p < e && *p == ':') {
     const int s = two_digits(p + 1, e);
     if (s < 0 || s > 60) return -1;  // 60 is a leap second
+    if (leap != nullptr) *leap = s == 60;
     p += 3;
     seconds += s;
     if (p < e && *p == '.') {
@@ -171,22 +185,38 @@ bool parse_stamp(const char* s, const char* e, toml_stamp& out) noexcept {
   }
   if (*p != 'T' && *p != 't' && *p != ' ') return false;
   ++p;
-  const double clock = parse_clock(p, e);
+  bool leap = false;
+  const double clock = parse_clock(p, e, &leap);
   if (clock < 0) return false;
   out.value = days * 86400.0 + clock;
   if (p == e) {
+    // Without an offset the time zone is not known, and a leap second can
+    // fall on any minute of the local time: the second 60 counts as the first
+    // of the next minute, as in as.POSIXct().
     out.kind = 'l';
     return true;
   }
   out.kind = 't';
-  if (*p == 'Z' || *p == 'z') return p + 1 == e;
-  if (*p != '+' && *p != '-') return false;
-  const int oh = two_digits(p + 1, e);
-  if (oh < 0 || oh > 23 || e - p < 6 || p[3] != ':') return false;
-  const int om = two_digits(p + 4, e);
-  if (om < 0 || om > 59 || p + 6 != e) return false;
-  const double offset = oh * 3600.0 + om * 60.0;
-  out.value += *p == '+' ? -offset : offset;
+  if (*p == 'Z' || *p == 'z') {
+    if (p + 1 != e) return false;
+  } else {
+    if (*p != '+' && *p != '-') return false;
+    const int oh = two_digits(p + 1, e);
+    if (oh < 0 || oh > 23 || e - p < 6 || p[3] != ':') return false;
+    const int om = two_digits(p + 4, e);
+    if (om < 0 || om > 59 || p + 6 != e) return false;
+    const double offset = oh * 3600.0 + om * 60.0;
+    out.value += *p == '+' ? -offset : offset;
+  }
+  if (leap) {
+    // With an offset the time in UTC is known. A leap second is 23:59:60 in
+    // UTC on the last day of a month (RFC 3339, section 5.7). Counted as the
+    // first second of the next day, as in as.POSIXct(), it begins a day that
+    // is the first of a month.
+    const double whole = std::floor(out.value);
+    const double day = whole / 86400.0;
+    if (day != std::floor(day) || day_of_month(static_cast<int64_t>(day)) != 1) return false;
+  }
   return true;
 }
 
@@ -586,19 +616,84 @@ class toml_scanner {
 };
 
 // The control character that marks dates: the first from U+0001 to U+0008
-// that the document does not spell as an escape sequence. Written out, these
-// characters are not allowed in TOML, so no string of the document can then
-// begin with the marker. U+0008 has a fourth spelling, "\\b". Returns 0 when
-// all eight are spelled.
+// that no string of the document holds. Written out, these characters are not
+// allowed in TOML, so a string can hold one only through an escape sequence
+// (\uXXXX, \UXXXXXXXX, \xXX, and \b for U+0008), and escapes exist only in
+// basic strings, "..." and """...""". The document is scanned for these:
+// text such as \u0001 in a literal string, in a comment or behind an escaped
+// backslash ("\\u0001") holds no control character. Returns 0 when the
+// document holds all eight. A document that is not valid TOML may be scanned
+// wrongly here; the reader rejects it later.
 char free_marker(std::string_view text) noexcept {
-  char u4[] = "\\u0000", u8[] = "\\U00000000", x2[] = "\\x00";
-  const auto spelled = [&](const char* s) { return text.find(s) != std::string_view::npos; };
+  bool held[9] = {};
+  const char* p = text.data();
+  const char* const e = p + text.size();
+  const auto starts = [&](const char* q, const char* s, size_t n) {
+    return static_cast<size_t>(e - q) >= n && std::memcmp(q, s, n) == 0;
+  };
+  // The value of `n` hexadecimal digits at `q`, or -1.
+  const auto hex = [&](const char* q, int n) -> long {
+    if (e - q < n) return -1;
+    long v = 0;
+    for (int i = 0; i < n; ++i) {
+      const char c = q[i];
+      int d;
+      if (c >= '0' && c <= '9') d = c - '0';
+      else if (c >= 'a' && c <= 'f') d = c - 'a' + 10;
+      else if (c >= 'A' && c <= 'F') d = c - 'A' + 10;
+      else return -1;
+      v = v * 16 + d;
+    }
+    return v;
+  };
+  // Past the delimiter of a multi-line string at `p`: up to two more quotes
+  // belong to the string's text, so a run of three to five ends it.
+  const auto close_multi = [&](char quote) {
+    p += 3;
+    for (int extra = 0; extra < 2 && p < e && *p == quote; ++extra) ++p;
+  };
+  while (p < e) {
+    if (*p == '#') {
+      while (p < e && *p != '\n') ++p;
+    } else if (*p == '\'') {
+      if (starts(p, "'''", 3)) {
+        p += 3;
+        while (p < e && !starts(p, "'''", 3)) ++p;
+        if (p < e) close_multi('\'');
+      } else {
+        ++p;
+        while (p < e && *p != '\'' && *p != '\n') ++p;
+        if (p < e && *p == '\'') ++p;
+      }
+    } else if (*p == '"') {
+      const bool multi = starts(p, "\"\"\"", 3);
+      p += multi ? 3 : 1;
+      while (p < e) {
+        if (*p == '\\') {
+          if (e - p < 2) break;
+          const char k = p[1];
+          const int n = k == 'u' ? 4 : k == 'U' ? 8 : k == 'x' ? 2 : 0;
+          const long v = n ? hex(p + 2, n) : (k == 'b' ? 8 : -1);
+          if (v >= 1 && v <= 8) held[v] = true;
+          p += 2;  // the backslash and the letter; digits that follow are plain text
+        } else if (multi && starts(p, "\"\"\"", 3)) {
+          close_multi('"');
+          break;
+        } else if (!multi && *p == '"') {
+          ++p;
+          break;
+        } else if (!multi && *p == '\n') {
+          break;
+        } else {
+          ++p;
+        }
+      }
+    } else {
+      ++p;
+    }
+  }
   for (char c = 1; c <= 8; ++c) {
-    const char digit = static_cast<char>('0' + c);
-    u4[5] = digit;
-    u8[9] = digit;
-    x2[3] = digit;
-    if (!spelled(u4) && !spelled(u8) && !spelled(x2) && !(c == 8 && spelled("\\b"))) return c;
+    if (!held[static_cast<int>(c)]) return c;
   }
   return 0;
 }

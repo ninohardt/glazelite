@@ -522,6 +522,64 @@ check(identical(unclass(toTOML(list())), ""), "toTOML() of an empty list")
 # A date too large to count is outside the years of TOML, not missing.
 check(grepl("outside the years 0 to 9999", message_of(toTOML(list(d = structure(1e10, class = "Date"))))), "toTOML() of a date beyond counting")
 
+# ---- found by a second review before 0.3.0 ----------------------------------------
+
+# A missing cell of a list column, and a factor level that is NA.
+local({
+  roundtrip <- function(column) {
+    df <- data.frame(id = seq_along(column))
+    df$v <- column
+    fromTOML(toTOML(list(rows = df)))$rows$v
+  }
+  check(identical(roundtrip(list(NA_integer_, 2:3)), list(NULL, 2:3)), "toTOML(): NA_integer_ in a list column")
+  # A column of single values that is missing in some rows comes back as a
+  # vector with NA, as in fromJSON().
+  check(identical(roundtrip(list(NA, NA_real_, NA_character_, 1L)), c(NA, NA, NA, 1L)), "toTOML(): single NA in a list column")
+  check(identical(roundtrip(list(NaN, 1)), c(NaN, 1)), "toTOML(): NaN in a list column is a value")
+  check(identical(roundtrip(list(factor(NA), "a")), c(NA, "a")), "toTOML(): a missing factor in a list column")
+  check(identical(roundtrip(list(addNA(factor(NA)), "a")), c(NA, "a")), "toTOML(): a factor level NA in a list column")
+  check(grepl("holds one", message_of(toTOML(list(rows = local({ d <- data.frame(id = 1:2); d$v <- list(c(1L, NA), 2L); d }))))),
+        "toTOML(): NA inside a longer vector in a list column")
+  check(identical(roundtrip(addNA(factor(c("A", NA)))), c("A", NA)), "toTOML(): a factor level that is NA")
+  check(grepl("holds one", message_of(toTOML(list(f = addNA(factor(c("A", NA))))))), "toTOML(): a factor level that is NA outside a data frame")
+})
+
+# A date marker is found although the document spells all eight escapes as
+# text: behind an escaped backslash, in a literal string, in a comment.
+local({
+  text <- paste0("\\u000", 1:8, collapse = "")
+  x <- list(day = as.Date("2026-12-16"), text = text)
+  check(identical(fromTOML(toTOML(x)), x), "dates beside escaped backslashes")
+  doc <- paste0("day = 2026-12-16\nlit = '", text, "\\b'\nml = '''", text, "'''\n# ", text, "\n")
+  got <- tryCatch(fromTOML(doc), error = function(e) NULL)
+  check(identical(got$day, as.Date("2026-12-16")) && identical(got$lit, paste0(text, "\\b")), "dates beside literal strings and comments")
+  doc <- paste0('day = 2026-12-16\na = ["""x"""", "', paste0("\\u000", 1:7, collapse = ""), '"]\n')
+  got <- tryCatch(fromTOML(doc), error = function(e) NULL)
+  check(identical(got$day, as.Date("2026-12-16")) && identical(got$a, c('x"', intToUtf8(1:7))),
+        "dates beside a multi-line string that ends with a quote")
+  check(identical(fromTOML('d = 2026-12-16\ns = "\\u0001\\U00000002\\x03\\u0004\\u0005\\u0006\\u0007"')$d, as.Date("2026-12-16")),
+        "dates beside seven real escapes")
+  check(grepl("dates cannot be read", message_of(fromTOML('d = 2026-12-16\ns = "\\u0001\\U00000002\\x03\\u0004\\u0005\\u0006\\u0007\\b"'))),
+        "dates beside all eight real escapes")
+})
+
+# The second 60 is a leap second; with an offset only at 23:59:60 in UTC on
+# the last day of a month.
+local({
+  utc <- function(s) as.POSIXct(s, tz = "UTC")
+  check(nzchar(message_of(fromTOML("v = 2024-02-29T12:12:60Z"))), "leap second in the middle of a day")
+  check(nzchar(message_of(fromTOML("v = 2024-02-28T23:59:60Z"))), "leap second on a day that is not the last of its month")
+  check(nzchar(message_of(fromTOML("v = 2016-12-31T23:59:60+01:00"))), "leap second at 22:59:60 in UTC")
+  check(identical(fromTOML("v = 2016-12-31T23:59:60Z")$v, utc("2017-01-01")), "leap second at the end of a year")
+  check(identical(fromTOML("v = 2017-01-01T00:59:60+01:00")$v, utc("2017-01-01")), "leap second with an offset")
+  check(identical(fromTOML("v = 2016-12-31T18:59:60-05:00")$v, utc("2017-01-01")), "leap second with a negative offset")
+  check(identical(as.numeric(fromTOML("v = 2015-06-30T23:59:60.5Z")$v), as.numeric(utc("2015-07-01")) + 0.5), "leap second with a fraction")
+  check(identical(fromTOML("v = 2024-02-29T23:59:60Z")$v, utc("2024-03-01")), "leap second at the end of February")
+  check(identical(fromTOML("v = 2024-02-29T12:12:60")$v, utc("2024-02-29 12:13:00")), "second 60 without an offset")
+  check(identical(fromTOML("v = 12:12:60")$v, "12:12:60"), "second 60 in a time of day")
+  check(nzchar(message_of(fromTOML("v = 2024-02-29T12:12:61Z"))), "second 61")
+})
+
 if (length(problems)) {
   counts <- table(problems)
   stop(length(counts), " kind(s) of problem:\n  ", paste(sprintf("%s (%d)", names(counts), as.integer(counts)), collapse = "\n  "), call. = FALSE)
