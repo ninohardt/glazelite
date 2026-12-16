@@ -1,6 +1,6 @@
 <!--
 Draft for 0.3.0, prepared 2026-12-15, test environments complete on
-2026-12-16 for commit abd4028. Before the submission:
+2026-12-16 for commit 6ce6535. Before the submission:
   * check "Reverse dependencies" against CRAN on that day;
   * check "Days since last update" against the final check output.
 -->
@@ -79,16 +79,19 @@ The bundled subset of the header-only C++ library 'Glaze'
 `inst/include/glaze` is at the same commit as in 0.2.0 and now also contains
 the TOML and YAML headers of that library. They add no copyright holders.
 
-Two changes were made to one of these headers, `yaml/read.hpp`. Both are
+Five changes were made to one of these headers, `yaml/read.hpp`. All are
 described in `inst/COPYRIGHTS`, and every changed block is marked in the
 file:
 
 * The change that pull request 3135 of the 'Glaze' repository proposes,
   which upstream has not merged yet. With it a plain YAML value such as
   `30 days` is read as a string and is not an error.
-* A change of my own in the handling of a YAML anchor that stands alone on
-  its line, without which some valid documents are read with a wrong
-  structure.
+* Four changes of my own: the handling of a YAML anchor that stands alone
+  on its line, without which some valid documents are read with a wrong
+  structure; only the number forms of the YAML 1.2 core schema are read as
+  numbers, so `1_000` and `0b11` are strings; a block scalar that ends the
+  text without a line break gets none; and a flow sequence may hold single
+  pairs, as in `[a: 1, b: 2]`.
 
 The other changes to the upstream files are those of 0.2.0 (lines that
 disable compiler diagnostics are removed).
