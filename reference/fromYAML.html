@@ -124,7 +124,8 @@ in a list, and a missing value in a vector or a data frame.</p></li>
 <li><p>Numbers are integers and doubles as in <code><a href="fromJSON.html">fromJSON()</a></code>, so an integer
 outside the range of R's integers becomes a double. <code>0x1F</code> and <code>0o17</code>
 are integers, <code>.inf</code>, <code>-.inf</code> and <code>.nan</code> are <code>Inf</code>, <code>-Inf</code> and <code>NaN</code>,
-and <code>1e3</code> is the number 1000.</p></li>
+and <code>1e3</code> is the number 1000. Forms of YAML 1.1 are strings: <code>1_000</code>
+(with an underscore), <code>0b11</code> (binary), <code>-0x1F</code> and <code>0X1F</code>.</p></li>
 <li><p>Everything else is a string, and so are dates and times: YAML 1.2 has no
 type for them.</p></li>
 </ul><p>Anchors and aliases are resolved, so a value that is defined once and used

@@ -76,13 +76,16 @@ Values:
 
 - A string is written in double quotes with the escapes of the format.
 
-TOML has no missing value. A cell of a data frame that is `NA`, or
-`NULL` in a list column, is left out of its row, as
+TOML has no missing value. A cell of a data frame that is `NA` is left
+out of its row, as
 [`toJSON()`](https://ninohardt.github.io/glazelite/reference/toJSON.md)
 leaves it out, and
 [`fromTOML()`](https://ninohardt.github.io/glazelite/reference/fromTOML.md)
-reads it back as missing. `NA` or `NULL` anywhere else is an error that
-names the member.
+reads it back as missing. So is a cell of a list column that is `NULL`
+or a single `NA`, and a cell of a factor whose level is `NA` (made with
+[`addNA()`](https://rdrr.io/r/base/factor.html)). `NaN` is written as
+`nan`. `NA` or `NULL` anywhere else is an error that names the member,
+also an `NA` inside a longer vector in a list column.
 
 A member of a list that is a table, or an array of tables, can be
 written as a section (`[name]` or `[[name]]`). TOML has no place for a

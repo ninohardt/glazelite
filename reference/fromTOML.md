@@ -78,6 +78,12 @@ TOML has values that JSON lacks:
 
 - A time of day alone, such as `07:32:00`, stays a string.
 
+- The second 60 is a leap second and is read as the first second of the
+  next minute, as
+  [`as.POSIXct()`](https://rdrr.io/r/base/as.POSIXlt.html) reads it. In
+  a date and time with an offset it must be 23:59:60 in UTC on the last
+  day of a month, as RFC 3339 requires; elsewhere it is an error.
+
 - The floats `inf` and `nan` become `Inf` and `NaN`.
 
 An array of dates becomes a `Date` vector, and a key that holds a date

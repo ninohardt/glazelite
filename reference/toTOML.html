@@ -118,10 +118,12 @@ type it had. <code>Inf</code>, <code>-Inf</code> and <code>NaN</code> are writte
 <li><p>A <code>Date</code> is written as a date and a <code>POSIXct</code> or <code>POSIXlt</code> as a date
 with a time in UTC, to the microsecond.</p></li>
 <li><p>A string is written in double quotes with the escapes of the format.</p></li>
-</ul><p>TOML has no missing value. A cell of a data frame that is <code>NA</code>, or <code>NULL</code>
-in a list column, is left out of its row, as <code><a href="toJSON.html">toJSON()</a></code> leaves it out,
-and <code><a href="fromTOML.html">fromTOML()</a></code> reads it back as missing. <code>NA</code> or <code>NULL</code> anywhere else
-is an error that names the member.</p>
+</ul><p>TOML has no missing value. A cell of a data frame that is <code>NA</code> is left
+out of its row, as <code><a href="toJSON.html">toJSON()</a></code> leaves it out, and <code><a href="fromTOML.html">fromTOML()</a></code> reads it
+back as missing. So is a cell of a list column that is <code>NULL</code> or a single
+<code>NA</code>, and a cell of a factor whose level is <code>NA</code> (made with <code><a href="https://rdrr.io/r/base/factor.html" class="external-link">addNA()</a></code>).
+<code>NaN</code> is written as <code>nan</code>. <code>NA</code> or <code>NULL</code> anywhere else is an error that
+names the member, also an <code>NA</code> inside a longer vector in a list column.</p>
 <p>A member of a list that is a table, or an array of tables, can be written
 as a section (<code>[name]</code> or <code>[[name]]</code>). TOML has no place for a plain
 value after a section, so a list in which a plain value follows a table

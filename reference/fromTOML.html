@@ -120,6 +120,10 @@ written without an offset, such as <code>1979-05-27T07:32:00</code>, is read as 
 it were UTC, so that the result does not depend on the time zone of the
 computer.</p></li>
 <li><p>A time of day alone, such as <code>07:32:00</code>, stays a string.</p></li>
+<li><p>The second 60 is a leap second and is read as the first second of the
+next minute, as <code><a href="https://rdrr.io/r/base/as.POSIXlt.html" class="external-link">as.POSIXct()</a></code> reads it. In a date and time with an
+offset it must be 23:59:60 in UTC on the last day of a month, as RFC
+3339 requires; elsewhere it is an error.</p></li>
 <li><p>The floats <code>inf</code> and <code>nan</code> become <code>Inf</code> and <code>NaN</code>.</p></li>
 </ul><p>An array of dates becomes a <code>Date</code> vector, and a key that holds a date in
 every table of an array of tables becomes a <code>Date</code> column. An array of

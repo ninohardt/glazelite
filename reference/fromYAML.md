@@ -83,7 +83,9 @@ are not those of YAML 1.1 that some other readers follow:
   [`fromJSON()`](https://ninohardt.github.io/glazelite/reference/fromJSON.md),
   so an integer outside the range of R's integers becomes a double.
   `0x1F` and `0o17` are integers, `.inf`, `-.inf` and `.nan` are `Inf`,
-  `-Inf` and `NaN`, and `1e3` is the number 1000.
+  `-Inf` and `NaN`, and `1e3` is the number 1000. Forms of YAML 1.1 are
+  strings: `1_000` (with an underscore), `0b11` (binary), `-0x1F` and
+  `0X1F`.
 
 - Everything else is a string, and so are dates and times: YAML 1.2 has
   no type for them.

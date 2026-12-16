@@ -23,6 +23,16 @@
   [`Sys.setlocale()`](https://rdrr.io/r/base/locales.html) or a loaded
   library had changed it were affected. Without `digits`, numbers were
   always written correctly.
+- [`toJSON()`](https://ninohardt.github.io/glazelite/reference/toJSON.md)
+  leaves a cell of a data frame out of its record when it is a factor
+  level that is `NA` (made with
+  [`addNA()`](https://rdrr.io/r/base/factor.html)), as it does for any
+  other missing value and as jsonlite does. 0.2.0 wrote it as `null`.
+  With `factor = "integer"` the level’s number is written, as before.
+- [`stream_in()`](https://ninohardt.github.io/glazelite/reference/stream_in.md)
+  with a `handler` names a record by its number in the input also when
+  it reads a connection or a compressed file. 0.2.0 counted the records
+  of each page from 1.
 
 ### TOML and YAML
 
@@ -71,15 +81,20 @@
   aliases are resolved. Text with several documents is an error. A key
   that a mapping gives more than once keeps its last value, as in
   [`fromJSON()`](https://ninohardt.github.io/glazelite/reference/fromJSON.md),
-  and gives a warning. The reader is the one of ‘Glaze’, with two
-  changes that upstream does not have: a value such as `30 days` or
-  `1,000` is read as a string instead of being an error (an upstream
-  pull request that is not merged yet), and the content below an anchor
-  that stands alone on its line is read as the value of that anchor. It
-  is tested against the public `yaml-test-suite`, which
+  and gives a warning. The reader is the one of ‘Glaze’, with changes
+  that upstream does not have: a value such as `30 days` or `1,000` is
+  read as a string instead of being an error (an upstream pull request
+  that is not merged yet); the content below an anchor that stands alone
+  on its line is read as the value of that anchor; only the numbers of
+  the YAML 1.2 core schema are numbers, so `1_000` and `0b11` are
+  strings; a block scalar that ends the text without a line break gets
+  none; and a flow sequence may hold single pairs, as in `[a: 1, b: 2]`.
+  It is tested against the public `yaml-test-suite`, which
   `tools/yaml-test.R` runs by hand: all 94 invalid documents are
-  rejected, all 256 valid documents that have a JSON form are read as
-  expected, and every document that is read is written by
+  rejected, 254 of the 256 valid documents that have a JSON form are
+  read as expected (the other two end in a block scalar without a final
+  line break, where the suite expects one and glazelite, like the ‘yaml’
+  package, adds none), and every document that is read is written by
   [`toYAML()`](https://ninohardt.github.io/glazelite/reference/toYAML.md)
   and read back the same.
 - New:
