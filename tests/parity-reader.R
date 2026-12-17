@@ -248,7 +248,9 @@ same(fromJSON(sprintf("[1, %s, null]", big), bigint_as_char = TRUE), c("1", big,
 same(fromJSON(sprintf("[0.5, %s, 3000000000, -7]", big), bigint_as_char = TRUE), c("0.5", big, "3e+09", "-7"),
      "how the other numbers are written")
 same(fromJSON("[9007199254740992, -9007199254740992, 9223372036854775808, 1.5e300, 12345678901234567890.0]", bigint_as_char = TRUE),
-     c(9007199254740992, -9007199254740992, 9223372036854775808, 1.5e300, 12345678901234567890),
+     # 2^63, 1.5e300 and 12345678901234567890 as hex literals, which R reads
+     # exactly also where long double is double (arm64 macOS).
+     c(9007199254740992, -9007199254740992, 0x1p+63, 0x1.1eb2d66005835p+997, 0x1.56a95319d63e1p+63),
      "numbers that stay doubles")
 same(fromJSON("[9223372036854775807, -9223372036854775807, -9223372036854775808]", bigint_as_char = TRUE),
      c("9223372036854775807", "-9223372036854775807", "-9223372036854775808"), "the limits of 64-bit integers")

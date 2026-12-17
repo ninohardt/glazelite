@@ -55,7 +55,9 @@ is(json(c(1.5, NA, NaN, Inf)), "[1.5,null,null,null]")
 is(json(c(1.5, NA, NaN, Inf), na = "string"), '[1.5,"NA","NaN","Inf"]')
 is(json(c(1.5, NA), na = "null"), "[1.5,null]")
 is(json(pi), "[3.141592653589793]")
-is(json(c(1e300, 1/3)), "[1E300,0.3333333333333333]")  # jsonlite: 1e+300, 0.333333333333333
+# 1e300 as a hex literal: R reads the decimal literal inexactly where long
+# double is double (arm64 macOS).
+is(json(c(0x1.7e43c8800759cp+996, 1/3)), "[1E300,0.3333333333333333]")  # jsonlite: 1e+300, 0.333333333333333
 df_na <- data.frame(a = c(1, NA), b = c("x", NA))
 is(json(df_na), '[{"a":1,"b":"x"},{}]')
 is(json(df_na, na = "null"), '[{"a":1,"b":"x"},{"a":null,"b":null}]')

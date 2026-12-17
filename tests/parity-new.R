@@ -111,7 +111,10 @@ for (e in exact) {
 }
 check(identical(class(serializeJSON(1)), c("glazelite_json", "json")), "class of serializeJSON()")
 check(identical(Encoding(txt("\u00e9")), "UTF-8"), "non-ASCII serializeJSON() text is marked as UTF-8")
-x <- c(pi, 1 / 3, 1e10, 123456.5, 0.05, 2.5, -0.4, 0.95, 1e-300, 1e300)
+# 1e-300 and 1e300 as hex literals: R reads decimal literals with large
+# exponents inexactly where long double is double (arm64 macOS), and the
+# expected text below is that of the correctly rounded doubles.
+x <- c(pi, 1 / 3, 1e10, 123456.5, 0.05, 2.5, -0.4, 0.95, 0x1.56e1fc2f8f359p-997, 0x1.7e43c8800759cp+996)
 digit_cases <- list(
   list(8, "[3.14159265,0.33333333,10000000000,123456.5,0.05,2.5,-0.4,0.95,1e-300,1.0000000000000001e+300]"),
   list(0, "[3,0,1e+10,123456,0,2,-0,1,1e-300,1.0000000000000001e+300]"),
@@ -205,8 +208,13 @@ for (i in seq_along(objects)) {
   }
 }
 check(identical(roundtrip(expression(1 + 2, b)), expression(1 + 2, b)), "round trip of an expression vector")
-z <- complex(real = c(1 / 3, -2, 1e300, 0), imaginary = c(1e-20, pi, -0.1, NA))
+# Complex numbers are read back by R's as.complex(), which is exact on every
+# platform only for short decimal text; where long double is double (arm64
+# macOS) 17-digit text can come back an ulp or two off.
+z <- complex(real = c(0.5, -2, 1e10, 0), imaginary = c(0.25, 3.5, -0.125, NA))
 check(identical(roundtrip(z), c(z[1:3], NA_complex_)), "round trip of complex numbers")
+z <- complex(real = c(1 / 3, -1e-20), imaginary = c(pi, 2 / 3))
+check(isTRUE(all.equal(roundtrip(z), z, tolerance = 4 * .Machine$double.eps)), "round trip of complex numbers with 17 digits")
 check(identical(roundtrip(pi, 8), 3.14159265), "digits = 8 rounds")
 f <- roundtrip(function(x, y = 2) x + y)
 check(identical(f(1), 3) && identical(environment(f), globalenv()), "a function is restored in the global environment")
