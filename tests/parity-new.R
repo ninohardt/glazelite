@@ -277,6 +277,27 @@ check(identical(parse_gzjson_b64(as_gzjson_b64(big)), big), "gzjson round trip o
 ## ---- differential tests against jsonlite -------------------------------------
 if (has_jsonlite) {
   jtxt <- function(x, ...) tryCatch(as.character(jsonlite::serializeJSON(x, ...)), error = function(e) NA_character_)
+  # jsonlite rounds with the C library's printf. The one of Windows rounds
+  # an exact tie away from zero, and jsonlite uses it where it is built with
+  # clang (Windows on arm64): 2.5 with one digit is 3 there and 2 everywhere
+  # else. glazelite gives 2 everywhere, as round() does. Only where jsonlite
+  # rounds that way, the two texts may differ in numbers that are such ties:
+  # the number, taken from glazelite's text with 17 digits (`exact`), is
+  # halfway between the two results, and jsonlite's is not the smaller one
+  # (with 16 or 17 digits both can be the same double).
+  ties_away <- !identical(jtxt(2.5, digits = I(1)), node("double", "[2]"))
+  number <- "-?[0-9]+[.]?[0-9]*(e[-+]?[0-9]+)?"
+  same_text <- function(ours, theirs, exact) {
+    if (identical(ours, theirs)) return(TRUE)
+    if (!ties_away || anyNA(c(ours, theirs, exact))) return(FALSE)
+    if (!identical(gsub(number, "#", ours), gsub(number, "#", theirs))) return(FALSE)
+    tokens <- function(text) regmatches(text, gregexpr(number, text))[[1]]
+    a <- tokens(theirs); b <- tokens(ours); x <- as.numeric(tokens(exact))
+    if (length(a) != length(b) || length(a) != length(x)) return(FALSE)
+    i <- which(a != b)
+    a <- as.numeric(a[i]); b <- as.numeric(b[i])
+    all(abs((a + b) / 2 - x[i]) <= 1e-14 * abs(x[i]) & abs(a) >= abs(b))
+  }
   # Byte-identical text for the objects above, with several digits and
   # indentation settings. Not compared: the objects that jsonlite cannot
   # write (an empty expression vector) and those it writes differently on
@@ -289,7 +310,8 @@ if (has_jsonlite) {
       if (is.complex(objects[[i]]) && identical(s$digits, NA)) next  # jsonlite fails
       a <- tryCatch(do.call(txt, c(list(objects[[i]]), s), quote = TRUE), error = function(e) NA_character_)
       b <- do.call(jtxt, c(list(objects[[i]]), s), quote = TRUE)
-      check(identical(a, b), sprintf("serializeJSON differs from jsonlite for object %d with %s", i, deparse(s)))
+      exact <- tryCatch(do.call(txt, c(list(objects[[i]]), replace(s, "digits", list(I(17)))), quote = TRUE), error = function(e) NA_character_)
+      check(same_text(a, b, exact), sprintf("serializeJSON differs from jsonlite for object %d with %s", i, deparse(s)))
     }
   }
   # Numbers: every rule of jsonlite's num_to_char(), and halfway cases for
@@ -304,7 +326,8 @@ if (has_jsonlite) {
   numbers <- c(numbers, -numbers)
   for (d in list(8, 0, 1, 2, 3, 4, 5, 6, 7, 9, 10, 11, 15, 16, 17, 20, -1, -5, NA, 2.7,
                  I(0), I(1), I(3), I(8), I(15), I(16), I(17), I(18), I(-1))) {
-    check(identical(txt(numbers, digits = d), jtxt(numbers, digits = d)), paste("numbers differ from jsonlite with digits =", deparse(d)))
+    check(same_text(txt(numbers, digits = d), jtxt(numbers, digits = d), txt(numbers, digits = I(17))),
+          paste("numbers differ from jsonlite with digits =", deparse(d)))
   }
   # Random objects: nested lists of atomic vectors of every type, with names
   # and other attributes. Strings that jsonlite reads back as missing values

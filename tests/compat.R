@@ -206,7 +206,8 @@ if (requireNamespace("jsonlite", quietly = TRUE)) {
   # clang (Windows on arm64), so "2.5" with one digit is 3 there and 2
   # everywhere else. glazelite gives 2 everywhere, as round() does. Where
   # jsonlite rounds that way, a number may differ if it is such a tie: it is
-  # halfway between the two results, and jsonlite's is the larger one.
+  # halfway between the two results, and jsonlite's is not the smaller one
+  # (with 16 or 17 digits both can be the same double).
   ties_away <- !identical(as.character(jsonlite::toJSON(2.5, digits = I(1))), "[2]")
   same_numbers <- function(x, ...) {
     if (!ties_away) return(same(x, ...))
@@ -216,7 +217,7 @@ if (requireNamespace("jsonlite", quietly = TRUE)) {
     stopifnot(length(a) == length(x), length(b) == length(x))
     i <- which(a != b)
     theirs <- as.numeric(a[i]); ours <- as.numeric(b[i])
-    tie <- abs((theirs + ours) / 2 - x[i]) <= 1e-14 * abs(x[i]) & abs(theirs) > abs(ours)
+    tie <- abs((theirs + ours) / 2 - x[i]) <= 1e-14 * abs(x[i]) & abs(theirs) >= abs(ours)
     if (!all(tie)) {
       i <- utils::head(i[!tie], 8L)
       stop(sum(!tie), " of ", length(x), " elements differ and are no ties; the first, as jsonlite | glazelite:\n",
