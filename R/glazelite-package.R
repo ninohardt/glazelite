@@ -2,8 +2,11 @@
 #'
 #' glazelite brings the header-only C++ library
 #' [Glaze](https://github.com/stephenberry/glaze) by Stephen Berry to R. Its
-#' focus is JSON, for which it offers a subset of the 'jsonlite' interface.
-#' TOML and YAML are the first of the other formats that Glaze supports:
+#' focus is JSON, for which it offers the functions and arguments of
+#' 'jsonlite', so that it can replace 'jsonlite' in existing code;
+#' `vignette("from-jsonlite", package = "glazelite")` lists the differences.
+#' TOML and YAML are the first of the other formats that Glaze supports
+#' (`vignette("toml-yaml", package = "glazelite")`):
 #'
 #' * [toJSON()] and [fromJSON()] convert between R objects and JSON text.
 #' * [write_json()] and [read_json()] work directly on files. Writing is

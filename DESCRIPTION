@@ -20,10 +20,12 @@ Authors@R: c(
            comment = "Author of the 'xxh64' implementation bundled with 'Glaze'")
     )
 Description: Reads and writes JSON with the header-only C++ library 'Glaze'
-    <https://github.com/stephenberry/glaze>. Provides a subset of the
-    'jsonlite' interface: toJSON() and fromJSON() convert between R objects
-    and JSON text, write_json() and read_json() work on files, and
-    stream_out() and stream_in() handle newline-delimited JSON. Arrays and
+    <https://github.com/stephenberry/glaze>. Provides the functions and
+    arguments of 'jsonlite', with the same results apart from documented
+    exceptions, so that it can replace 'jsonlite' in existing code: toJSON()
+    and fromJSON() convert between R objects and JSON text, write_json() and
+    read_json() work on files, and stream_out() and stream_in() handle
+    newline-delimited JSON. Arrays and
     data frames are written to files incrementally, so that a document can be
     larger than a single R string. TOML and YAML are read and written with
     the same rules: fromTOML(), toTOML(), fromYAML() and toYAML() convert
@@ -40,7 +42,8 @@ Encoding: UTF-8
 Language: en-US
 Depends: R (>= 4.3.0)
 Imports: methods
-Suggests: jsonlite
+Suggests: jsonlite, knitr, rmarkdown
+VignetteBuilder: knitr
 SystemRequirements: a compiler for the 2023 C++ standard; without one
     the package installs but its readers and writers are not available
 NeedsCompilation: yes

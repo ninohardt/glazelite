@@ -9,9 +9,9 @@ template:
 home:
   title: "glazelite: the Glaze C++ library for R. Fast JSON, plus TOML and YAML"
   description: >
-    The Glaze C++ library for R. Read and write JSON with a fast subset of the
-    jsonlite interface that can also stream large documents to disk, and read
-    and write TOML and YAML with the same rules.
+    The Glaze C++ library for R. Read and write JSON with the functions and
+    arguments of jsonlite, fast and able to stream large documents to disk,
+    and read and write TOML and YAML with the same rules.
   links:
     - text: Glaze C++ library
       href: https://github.com/stephenberry/glaze
@@ -24,7 +24,7 @@ authors:
 
 navbar:
   structure:
-    left: [reference, news]
+    left: [reference, articles, news]
     right: [search, github, lightswitch]
 
 reference:
