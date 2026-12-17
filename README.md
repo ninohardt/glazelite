@@ -39,7 +39,11 @@ glazelite is on CRAN:
 # released version from CRAN
 install.packages("glazelite")
 
-# development version from GitHub
+# development version from r-universe (binaries, no compiler needed)
+install.packages("glazelite",
+  repos = c("https://ninohardt.r-universe.dev", "https://cloud.r-project.org"))
+
+# development version from GitHub (builds from source)
 # install.packages("remotes")
 remotes::install_github("ninohardt/glazelite")
 ```
@@ -209,9 +213,10 @@ Rscript tools/benchmark.R 5 glazelite,yyjsonr,jsonlite
 
 glazelite uses jsonlite's function names and argument names, so common code
 keeps working when `library(jsonlite)` is replaced with `library(glazelite)`.
-That covers `toJSON()`, `fromJSON()`, `write_json()`, `read_json()`,
-`stream_in()`, `stream_out()`, `unbox()`, `prettify()`, `minify()` and
-`validate()`.
+That covers `toJSON()`, `fromJSON()`, `parse_json()`, `write_json()`,
+`read_json()`, `stream_in()`, `stream_out()`, `unbox()`, `prettify()`,
+`minify()`, `validate()`, `flatten()`, `rbind_pages()`, `serializeJSON()`,
+`unserializeJSON()`, and the base64 and gzjson functions.
 
 The compatibility tests compare vectors, arrays, lists, dates, date-times,
 data frame layouts, row names and numeric rounding with jsonlite. When a
@@ -242,22 +247,36 @@ and what it writes differs from jsonlite in places. With default options
 | data frame with a 2 x 2 matrix column `m` | `[{"id":1,"m":[1,3]},{"id":2,"m":[2,4]}]` | `[{"id":1,"m":1},{"id":2,"m":2}]` |
 | `data.frame(id = 1:2, v = c(NA, 2.5))` | `[{"id":1},{"id":2,"v":2.5}]` | `[{"id":1,"v":null},{"id":2,"v":2.5}]` |
 
-glazelite does not cover all of jsonlite. What is missing or different:
+Other differences from jsonlite, when writing:
 
-* Complex and raw vectors, and objects of classes other than factors, dates
-  and date-times, raise an error instead of being converted.
 * With the default `digits = NA`, exponents are written as `1E20` rather than
   `1e+20`. Both are valid JSON for the same number.
-* Duplicated names in a list are written as they are; jsonlite makes them
-  unique.
-* When reading, arrays of mixed types stay lists instead of being coerced to
-  character, and so do arrays of records in which a field holds scalars of
-  different types, where jsonlite returns a data frame. The `flatten`
-  argument is not available.
+* A list with a class of its own is written as a list; jsonlite needs
+  `force = TRUE` for it.
+* With `force = TRUE`, an integer vector of a class of its own is written as
+  its numbers, like a double vector. jsonlite writes `{}` and loses the data
+  ([jsonlite issue 479](https://github.com/jeroen/jsonlite/issues/479)).
+* `auto_unbox = TRUE` also unboxes date-times written with
+  `POSIXt = "mongo"`.
+* `stream_out()` uses `auto_unbox = TRUE` unless told otherwise, so a list
+  column element of length one is written as a single value.
+* Complex numbers with `digits = NA` get 15 significant digits; jsonlite
+  stops with an error.
+
+When reading:
+
+* Arrays of mixed types stay lists instead of being coerced to character.
+  So do arrays of records with a `null` element, or in which a field holds
+  values of different types, where jsonlite returns a data frame.
 * Number spelling affects the R type. For example, `1e2` becomes `100L`,
   while `1.0` and `100e-2` become doubles.
-* `fromJSON()` reads a JSON string or a file path, but not a URL.
-* `serializeJSON()`, `rbind_pages()` and the base64 helpers are not provided.
+* The strings `"NA"`, `"NaN"`, `"Inf"` and `"-Inf"` stay strings. jsonlite
+  turns an array of only such strings into missing or infinite values, so a
+  country code `"NA"` (Namibia) becomes `NA` there.
+* A repeated key keeps its last value; jsonlite keeps both.
+* `{"$date": ...}` objects are not turned into date-times.
+* Comments are an error, as JSON has no comments; jsonlite skips them.
+* `fromJSON()` also reads text connections, which jsonlite rejects.
 
 Two arguments have no counterpart in jsonlite.
 
