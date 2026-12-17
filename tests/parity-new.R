@@ -129,6 +129,12 @@ for (d in digit_cases) {
   got <- tryCatch(txt(x, digits = d[[1]]), error = conditionMessage)
   check(identical(got, node("double", d[[2]])), paste("serializeJSON digits =", deparse(d[[1]])))
 }
+# Exact ties go to the even digit and subnormal numbers keep their value, on
+# every platform (see tests/parity-writer.R).
+x <- c(2.5, 0.125, 2147483648.5, .Machine$double.xmin * .Machine$double.eps, .Machine$double.xmin / 2)
+check(identical(txt(x, digits = I(1)), node("double", "[2,0.1,2e+09,5e-324,1e-308]")), "serializeJSON rounds ties to even, one digit")
+check(identical(txt(x, digits = I(2)), node("double", "[2.5,0.12,2.1e+09,4.9e-324,1.1e-308]")), "serializeJSON rounds ties to even, two digits")
+check(identical(txt(x, digits = 0), node("double", "[2,0,2147483648,5e-324,1e-308]")), "serializeJSON rounds ties to even, digits = 0")
 check(identical(txt(list(a = 1:2, b = list()), pretty = TRUE), paste(
   '{', '  "type": "list",', '  "attributes": {', '    "names": {', '      "type": "character",',
   '      "attributes": {},', '      "value": ["a", "b"]', '    }', '  },', '  "value": [', '    {',

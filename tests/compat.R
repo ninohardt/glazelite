@@ -201,9 +201,32 @@ if (requireNamespace("jsonlite", quietly = TRUE)) {
   numbers <- c(values, rnorm(2000), runif(2000) * 10^sample(-8:12, 2000, TRUE),
                round(rnorm(300), 2), sample(1e6, 300) / 100, 0, 0.5, 2.5, 99.99999,
                2147483646.5, 2^31, 1e15, 1e16, 1e300, 5e-324, 1e-5, 1.005)
+  # jsonlite formats with the C library's printf. The one of Windows rounds
+  # an exact tie away from zero, and jsonlite uses it where it is built with
+  # clang (Windows on arm64), so "2.5" with one digit is 3 there and 2
+  # everywhere else. glazelite gives 2 everywhere, as round() does. Where
+  # jsonlite rounds that way, a number may differ if it is such a tie: it is
+  # halfway between the two results, and jsonlite's is the larger one.
+  ties_away <- !identical(as.character(jsonlite::toJSON(2.5, digits = I(1))), "[2]")
+  same_numbers <- function(x, ...) {
+    if (!ties_away) return(same(x, ...))
+    parts <- function(text) strsplit(substr(text, 2L, nchar(text) - 1L), ",", fixed = TRUE)[[1]]
+    a <- parts(as.character(jsonlite::toJSON(x, ...)))
+    b <- parts(json(x, ...))
+    stopifnot(length(a) == length(x), length(b) == length(x))
+    i <- which(a != b)
+    theirs <- as.numeric(a[i]); ours <- as.numeric(b[i])
+    tie <- abs((theirs + ours) / 2 - x[i]) <= 1e-14 * abs(x[i]) & abs(theirs) > abs(ours)
+    if (!all(tie)) {
+      i <- utils::head(i[!tie], 8L)
+      stop(sum(!tie), " of ", length(x), " elements differ and are no ties; the first, as jsonlite | glazelite:\n",
+           paste0("  [", i, "] ", a[i], " | ", b[i], sprintf(" (value %a)", x[i]), collapse = "\n"),
+           "\n  arguments: ", paste(deparse(list(...)), collapse = " "), call. = FALSE)
+    }
+  }
   for (digits in list(0, 1, 2, 3, 4, 6, 9, 10, 12, 15, I(1), I(4), I(8), I(15))) {
-    same(numbers, digits = digits)
-    same(numbers, digits = digits, always_decimal = TRUE)
+    same_numbers(numbers, digits = digits)
+    same_numbers(numbers, digits = digits, always_decimal = TRUE)
   }
 
   # Matrix simplification agrees with jsonlite for arrays of one type.

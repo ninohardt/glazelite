@@ -1500,7 +1500,8 @@ class writer {
     number_rounded(v);
   }
 
-  // snprintf() writes the decimal separator of the C locale that is in force.
+  // snprintf(), which format_general() uses outside Windows, writes the
+  // decimal separator of the C locale that is in force.
   // R starts with the "C" locale for numbers, but Sys.setlocale() and
   // libraries loaded into the session can change it, and "1,5" is two numbers
   // in JSON. Whatever stands where the point belongs becomes one point; a
@@ -1530,13 +1531,13 @@ class writer {
       // jsonlite gives at most 17 significant digits, enough for any double;
       // toTOML() and toYAML() keep their limit of 15.
       const int most = opt_.literals() ? 15 : 17;
-      len = std::snprintf(buf, sizeof(buf), "%.*g", opt_.digits > most ? most : opt_.digits, v);
+      len = glazelite::format_general(buf, sizeof(buf), opt_.digits > most ? most : opt_.digits, v);
     } else if (opt_.digits < 10 && a < 2147483647.0 && a > 1e-5) {
       len = format_fixed(v, buf, opt_.digits);
     } else {
       const double magnitude = a > 0 ? std::ceil(std::log10(a)) : 1.0;
       const double significant = std::fmin(17.0, std::fmax(1.0, magnitude) + opt_.digits);
-      len = std::snprintf(buf, sizeof(buf), "%.*g", static_cast<int>(significant), v);
+      len = glazelite::format_general(buf, sizeof(buf), static_cast<int>(significant), v);
     }
     len = point_as_decimal_separator(buf, len);
     if (decimal && opt_.always_decimal) {

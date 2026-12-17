@@ -6,6 +6,10 @@
 #include <Rinternals.h>
 #include <R_ext/Utils.h>
 
+#ifdef _WIN32
+#include <charconv>
+#endif
+#include <cstddef>
 #include <cstdio>
 #include <exception>
 #include <stdexcept>
@@ -36,6 +40,25 @@
 #endif
 
 namespace glazelite {
+
+// The text of printf's "%.*g" for a finite double: `precision` significant
+// digits, correctly rounded, an exact tie to the even digit, as R's round()
+// and signif() do. Returns the length, or a negative number if `size` bytes
+// are too few. The printf of glibc, musl and macOS rounds that way. On
+// Windows neither printf does: the one of the C runtime rounds exact ties
+// away from zero ("%.1g" of 2.5 is 3), and mingw's, which g++ selects but
+// clang does not, takes subnormal numbers for 80-bit ones where long double
+// is double (arm64; 5e-324 becomes 3e-4932). std::to_chars() is specified
+// to give printf's text and has neither fault; it is used on Windows only,
+// because Apple's standard library has it from macOS 13.3 on.
+inline int format_general(char* buf, std::size_t size, int precision, double v) noexcept {
+#ifdef _WIN32
+  const std::to_chars_result r = std::to_chars(buf, buf + size, v, std::chars_format::general, precision);
+  return r.ec == std::errc() ? static_cast<int>(r.ptr - buf) : -1;
+#else
+  return std::snprintf(buf, size, "%.*g", precision, v);
+#endif
+}
 
 // R signals errors and interrupts with longjmp, which skips C++ destructors
 // (open files, buffers). These helpers keep R's non-local exits outside the

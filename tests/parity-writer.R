@@ -58,6 +58,18 @@ is(json(pi), "[3.141592653589793]")
 # 1e300 as a hex literal: R reads the decimal literal inexactly where long
 # double is double (arm64 macOS).
 is(json(c(0x1.7e43c8800759cp+996, 1/3)), "[1E300,0.3333333333333333]")  # jsonlite: 1e+300, 0.333333333333333
+
+# Rounding to digits: an exact tie goes to the even digit, as in round() and
+# signif(), and a subnormal number keeps its value, on every platform. On
+# Windows no printf does both, so the package does not use printf there.
+ties <- c(0.5, 1.5, 2.5, -2.5, 0.25, 0.125, 0.375, 9636.5, 2147483648.5, 2147483649.5)
+is(json(ties, digits = I(1)), "[0.5,2,2,-2,0.2,0.1,0.4,1e+04,2e+09,2e+09]")
+is(json(ties, digits = I(2)), "[0.5,1.5,2.5,-2.5,0.25,0.12,0.38,9.6e+03,2.1e+09,2.1e+09]")
+is(json(ties, digits = 0), "[0,2,2,-2,0,0,0,9636,2147483648,2147483650]")
+tiny <- c(.Machine$double.xmin * .Machine$double.eps, .Machine$double.xmin / 2, .Machine$double.xmin)
+is(json(tiny, digits = I(3)), "[4.94e-324,1.11e-308,2.23e-308]")
+is(json(tiny, digits = 0), "[5e-324,1e-308,2e-308]")
+is(json(tiny, digits = 15), "[4.940656458412465e-324,1.112536929253601e-308,2.225073858507201e-308]")
 df_na <- data.frame(a = c(1, NA), b = c("x", NA))
 is(json(df_na), '[{"a":1,"b":"x"},{}]')
 is(json(df_na, na = "null"), '[{"a":1,"b":"x"},{"a":null,"b":null}]')

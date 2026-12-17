@@ -156,7 +156,8 @@ int format_fixed(double value, char* out, int digits) {
   return length;
 }
 
-// snprintf() writes the decimal separator of the C locale in force, which
+// snprintf(), which format_general() uses outside Windows, writes the
+// decimal separator of the C locale in force, which
 // libraries can change; whatever stands where the point belongs becomes one
 // point.
 int point_as_decimal_separator(char* buf, int len) {
@@ -330,14 +331,14 @@ class serializer {
     int len;
     const double a = std::fabs(v);
     if (digits_ == NA_INTEGER) {
-      len = std::snprintf(buf, sizeof buf, "%.15g", v);
+      len = glazelite::format_general(buf, sizeof buf, 15, v);
     } else if (signif_) {
-      len = std::snprintf(buf, sizeof buf, "%.*g", digits_ > 17 ? 17 : digits_, v);
+      len = glazelite::format_general(buf, sizeof buf, digits_ > 17 ? 17 : digits_, v);
     } else if (digits_ > -1 && digits_ < 10 && a < 2147483647.0 && a > 1e-5) {
       len = format_fixed(v, buf, digits_);
     } else {
       const double significant = std::ceil(std::fmin(17.0, std::fmax(1.0, std::log10(a)) + digits_));
-      len = std::snprintf(buf, sizeof buf, "%.*g", static_cast<int>(significant), v);
+      len = glazelite::format_general(buf, sizeof buf, static_cast<int>(significant), v);
     }
     if (len < 0 || len >= static_cast<int>(sizeof buf)) throw std::runtime_error("serializeJSON(): could not format a number");
     out_.append(buf, static_cast<size_t>(point_as_decimal_separator(buf, len)));

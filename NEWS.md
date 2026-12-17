@@ -81,6 +81,11 @@ different and documented: `digits = NA` (all digits) instead of 4, and with
   jsonlite does. 0.3.0 formatted the date-times of the whole data frame for
   every page, so 50,000 rows with a date-time column took 43 seconds.
 
+* Numbers rounded with `digits` have the same text on every platform. An
+  exact tie goes to the even digit, as in `round()` and `signif()`: `2.5`
+  with `digits = I(1)` is `2`. On Windows on arm64, 0.3.0 gave `3`, because
+  the printf of that system rounds ties away from zero; jsonlite still does
+  so there. Windows builds no longer use printf for these numbers.
 * The package compiles with Apple clang 16 (Xcode 16.0 to 16.2). That
   compiler crashed on one line of the bundled Glaze headers, so installing
   from source failed there, for 0.2.0 and 0.3.0 as well. CRAN's binary
