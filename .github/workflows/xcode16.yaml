@@ -1,0 +1,91 @@
+# Runs only when started by hand (Actions > xcode16.yaml > Run workflow).
+#
+# Apple clang 16 (Xcode 16) crashes with a segmentation fault while compiling
+# src/glaze_reader.cpp, as r-universe's macOS builds show; CRAN's Macs use
+# other compilers. This job compiles each source file with Xcode 16.2 under
+# several sets of flags, writes a table of the results to the job summary,
+# and uploads the compiler output, clang's crash reports and the preprocessed
+# sources that clang saves when it crashes. It passes whether or not clang
+# crashes.
+on:
+  workflow_dispatch:
+
+name: xcode16.yaml
+
+permissions: read-all
+
+jobs:
+  xcode16:
+    runs-on: ${{ matrix.os }}
+    name: ${{ matrix.os }} (Xcode 16.2)
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, macos-15-intel]
+
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Select Xcode 16.2
+        run: |
+          if [ ! -d /Applications/Xcode_16.2.app ]; then
+            echo "Xcode 16.2 is not on this image; these are:"
+            ls -d /Applications/Xcode*
+            exit 1
+          fi
+          sudo xcode-select -s /Applications/Xcode_16.2.app
+          clang++ --version
+
+      - uses: r-lib/actions/setup-r@v2
+        with:
+          r-version: release
+
+      - name: Compile each source file
+        run: |
+          # A failing compile is a result here, not a reason to stop.
+          set +e
+          out="$RUNNER_TEMP/xcode16"
+          mkdir -p "$out"
+          CXX=$(R CMD config CXX23)
+          STD=$(R CMD config CXX23STD)
+          BASE=$(R CMD config CXX23FLAGS)
+          CPPFLAGS="$(R CMD config --cppflags) -DNDEBUG -I../inst/include -I/opt/R/$(uname -m)/include"
+          echo "compiler: $CXX $STD; R's flags: $BASE" | tee "$out/setup.txt"
+          $CXX --version >> "$out/setup.txt"
+          summary="$GITHUB_STEP_SUMMARY"
+          echo "## $(uname -m): $($CXX --version | head -1)" >> "$summary"
+          echo "| file | flags | result | seconds |" >> "$summary"
+          echo "|---|---|---|---|" >> "$summary"
+          compile() {
+            file=$1; label=$2; flags=$3
+            log="$out/$(basename "$file" .cpp)-$label.log"
+            start=$(date +%s)
+            (cd src && $CXX $STD $CPPFLAGS -fPIC $flags -c "$(basename "$file")" -o /tmp/test.o) > "$log" 2>&1
+            status=$?
+            secs=$(( $(date +%s) - start ))
+            if grep -q "frontend command failed\|Segmentation fault" "$log"; then
+              result="clang crashed"
+            elif [ $status -eq 0 ]; then
+              result="ok"
+            else
+              result="error (exit $status)"
+            fi
+            echo "| $(basename "$file") | $flags | $result | $secs |" >> "$summary"
+            echo "$(basename "$file") [$flags]: $result in ${secs}s"
+            for f in $(grep -oE '/var/folders/[^ ]+\.(cpp|sh)' "$log"); do cp "$f" "$out/" 2>/dev/null; done
+          }
+          for f in src/*.cpp; do compile "$f" r-flags "$BASE"; done
+          compile src/glaze_reader.cpp O2-no-g "-falign-functions=64 -Wall -O2"
+          compile src/glaze_reader.cpp O1-g "-falign-functions=64 -Wall -g -O1"
+          compile src/glaze_reader.cpp O0-g "-falign-functions=64 -Wall -g -O0"
+          compile src/glaze_reader.cpp O2-g-no-align "-Wall -g -O2"
+          cp ~/Library/Logs/DiagnosticReports/clang* "$out/" 2>/dev/null || true
+          ls -la "$out"
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: xcode16-${{ matrix.os }}
+          path: ${{ runner.temp }}/xcode16
+          if-no-files-found: ignore
