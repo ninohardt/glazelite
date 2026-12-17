@@ -670,11 +670,7 @@ unbox <- function(x) {
 .json_scalar <- function(x) .Call(glazelite_to_json, x, .scalar_options())
 
 # The base64 text of a raw vector, as the writer writes it.
-.base64 <- function(x) {
-  text <- .json_scalar(as.vector(x))
-  # The text has no escapes other than the line breaks.
-  gsub("\\n", "\n", substr(text, 2L, nchar(text) - 1L), fixed = TRUE)
-}
+.base64 <- function(x) base64_enc(as.vector(x, "raw"))
 
 # Check before opening a connection or asking an iterator for a batch.
 # Empty streams may never reach the native entry points.
@@ -862,6 +858,10 @@ validate <- function(txt) {
 #' or a data frame column of numbers, that vector or column becomes a
 #' character vector, as in jsonlite: whole numbers in R's integer range are
 #' written as integers, other numbers as [as.character()] writes doubles.
+#' The large integer still counts as a number when an array or a field also
+#' holds strings: `[9007199254740993, "a"]` mixes numbers and strings and
+#' stays a list, as every such array does here, where jsonlite returns a
+#' character vector.
 #' Numbers beyond the range of a double, such as `1e400` or `1e-400`, are
 #' read as `Inf`, `-Inf` or 0, as in jsonlite.
 #'

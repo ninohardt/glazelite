@@ -148,6 +148,19 @@ check(identical(txt(expression(1 + 2, b)), node("expression", '["1 + 2","b"]')),
 check(identical(txt(expression()), node("expression", "[]")), "empty expression vector")
 check(identical(txt(1i, digits = NA), node("complex", '["0+1i"]')), "complex numbers with digits = NA")
 
+# A storage mode without an encoding is skipped with jsonlite's warning
+# ({}), where jsonlite writes the warning text as the value.
+local({
+  w <- NULL
+  out <- withCallingHandlers(txt(compiler::compile(quote(1))), warning = function(cond) {
+    w <<- conditionMessage(cond)
+    invokeRestart("muffleWarning")
+  })
+  check(identical(w, "No encoding has been defined for objects with storage mode bytecode and will be skipped."),
+        "warning for an unknown storage mode")
+  check(!grepl("No encoding", out, fixed = TRUE), "an unknown storage mode is not written as text")
+})
+
 ## ---- the rest needs the JSON reader and writer --------------------------------
 if (!glazelite_available()) {
   if (length(problems)) stop(paste(problems, collapse = "\n"))
@@ -155,6 +168,17 @@ if (!glazelite_available()) {
 }
 
 roundtrip <- function(x, digits = I(17)) unserializeJSON(serializeJSON(x, digits = digits))
+# An external pointer comes back as NULL, also with attributes, without the
+# warning (soon an error) of structure(NULL, ...).
+local({
+  p <- structure(new("externalptr"), class = "foo")
+  w <- FALSE
+  r <- withCallingHandlers(roundtrip(p), warning = function(cond) {
+    w <<- TRUE
+    invokeRestart("muffleWarning")
+  })
+  check(is.null(r) && !w, "an external pointer with a class reads back as NULL")
+})
 setClass("glazelitePoint", representation(x = "numeric", label = "character"))
 setClass("glazeliteNumbers", contains = "numeric", representation(unit = "character"))
 objects <- list(

@@ -108,7 +108,9 @@ When reading:
 
 * Arrays of mixed types stay lists instead of being coerced to character.
   So do arrays of records with a `null` element, or in which a field holds
-  values of different types, where jsonlite returns a data frame.
+  values of different types, where jsonlite returns a data frame. With
+  `bigint_as_char = TRUE`, a large integer next to strings still counts as
+  a number, so such an array stays a list too.
 * Number spelling affects the R type. For example, `1e2` becomes `100L`,
   while `1.0` and `100e-2` become doubles.
 * A repeated key keeps its last value; jsonlite keeps both.

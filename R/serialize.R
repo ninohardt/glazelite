@@ -150,8 +150,13 @@ unserializeJSON <- function(txt) {
     name = ,
     symbol = enc2utf8(deparse(unclass(x))),
     expression = enc2utf8(as.character(unlist(lapply(x, deparse), use.names = FALSE))),
-    warning("No encoding has been defined for objects with storage mode ",
-            type, " and will be skipped.")
+    {
+      # jsonlite's message. jsonlite writes the message as the value; the
+      # value is skipped here, as the message says.
+      warning("No encoding has been defined for objects with storage mode ",
+              type, " and will be skipped.")
+      NULL
+    }
   )
   list(type = .scalar(type), attributes = nodes, value = value)
 }
@@ -260,6 +265,8 @@ unserializeJSON <- function(txt) {
     stop("Switch falling through for encode.mode: ", type)
   )), lapply(node$attributes, .unserialize_node))
   if (identical(parts[[1]], substitute())) return(substitute())
+  # An external pointer cannot be restored, and NULL cannot have attributes.
+  if (type == "externalptr") return(NULL)
   out <- do.call("structure", parts, quote = TRUE)
   if (type == "closure") {
     fun <- as.function(out)

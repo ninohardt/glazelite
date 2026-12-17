@@ -330,6 +330,39 @@ b <- data.frame(y = "c", z = 2.5)
 same(rbind_pages(list(a, NULL, b)), data.frame(x = c(1L, 2L, NA), y = c("a", "b", "c"), z = c(NA, NA, 2.5)),
      "rbind_pages() fills missing columns")
 same(rbind_pages(list()), data.frame(), "rbind_pages() of nothing")
+# Matrix columns are stacked by rows, as in jsonlite; a page without the
+# column adds rows of NA. Different widths cannot be combined.
+local({
+  m1 <- data.frame(id = 1:2); m1$m <- matrix(1:4, 2, dimnames = list(NULL, c("p", "q")))
+  m2 <- data.frame(id = 3L); m2$m <- matrix(5:6, 1)
+  r <- rbind_pages(list(m1, data.frame(id = 9L), m2))
+  same(r$m, matrix(c(1L, 2L, NA, 5L, 3L, 4L, NA, 6L), 4, dimnames = list(NULL, c("p", "q"))),
+       "rbind_pages() stacks matrix columns")
+  same(nrow(r), 4L, "rbind_pages() with matrix columns keeps the rows")
+  m4 <- data.frame(id = 1:2); m4$m <- matrix(1:4, 2)
+  same(rbind_pages(list(m4, m4))$m, matrix(c(1:2, 1:2, 3:4, 3:4), 4), "rbind_pages() of matrices without names")
+  m3 <- data.frame(id = 1L); m3$m <- matrix(1:3, 1)
+  check(inherits(try(rbind_pages(list(m1, m3)), silent = TRUE), "try-error"),
+        "rbind_pages() rejects matrix columns of different widths")
+})
+# Pages without rows keep the type of a list column with a class.
+local({
+  z <- data.frame(h = I(list()))
+  for (k in 1:2) {
+    h <- rbind_pages(rep(list(z), k))$h
+    check(inherits(h, "AsIs") && is.list(h) && length(h) == 0L,
+          sprintf("rbind_pages() of %d page(s) without rows keeps an I() list column", k))
+  }
+})
+# A level NA made by addNA() is kept, as in jsonlite.
+local({
+  f <- data.frame(f = addNA(factor(c("a", NA))))
+  same(levels(rbind_pages(list(f, f))$f), c("a", NA), "rbind_pages() keeps an NA level")
+  same(levels(rbind_pages(list(data.frame(f = factor(c("a", NA))), f))$f), c("a", NA),
+       "rbind_pages() keeps an NA level of a later page")
+  same(levels(rbind_pages(list(data.frame(f = factor(c("a", NA)))))$f), "a",
+       "rbind_pages() makes no NA level")
+})
 # A list column that a page lacks is NULL in its rows, also with I(), as in
 # jsonlite.
 same(rbind_pages(list(data.frame(a = 1, l = I(list(1:2))), data.frame(a = 2)))$l, I(list(1:2, NULL)),

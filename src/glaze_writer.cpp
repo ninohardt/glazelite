@@ -492,7 +492,8 @@ struct frame_info {
   SEXP names = R_NilValue;
   std::vector<column> cols;
   R_xlen_t rows = 0;
-  SEXP row_names = R_NilValue;           // written as "_row" when not nil
+  SEXP row_names = R_NilValue;           // written as row_key when not nil
+  std::string row_key = "\"_row\"";      // "_row.1" when a column key is "_row"
   bool all_plain = true;
   size_t fast_row_bound = 0;
 };
@@ -966,13 +967,16 @@ class writer {
   // Calls options::convert. The result is protected by `guard`.
   [[gnu::noinline]] SEXP convert(SEXP x, bool in_frame, protect_guard& guard) const {
     SEXP flag = guard.add(Rf_ScalarLogical(in_frame ? 1 : 0));
-    // A call or a symbol in a call would be evaluated: quote it.
+    // A call or a symbol in a call would be evaluated: quote it. The call is
+    // evaluated in the base environment, so that `quote` is base::quote even
+    // where the user's workspace has another; the function is in the call
+    // itself and runs in its own environment.
     SEXP arg = x;
     if (TYPEOF(x) == LANGSXP || TYPEOF(x) == SYMSXP)
       arg = guard.add(Rf_lang2(Rf_install("quote"), x));
     SEXP call = guard.add(Rf_lang3(opt_.convert, arg, flag));
     int failed = 0;
-    SEXP res = R_tryEvalSilent(call, R_GlobalEnv, &failed);
+    SEXP res = R_tryEvalSilent(call, R_BaseEnv, &failed);
     forget_names();
     if (failed || res == nullptr) throw std::runtime_error("could not convert a value to JSON");
     guard.add(res);
@@ -1223,9 +1227,21 @@ class writer {
         return false;
       }
     }
-    // R marks each CHARSXP as ASCII when it is made, so no bytes are read.
     bool ascii = true;
+#if defined(R_VERSION) && R_VERSION >= R_Version(4, 5, 0)
+    // R marks each CHARSXP as ASCII when it is made, so no bytes are read.
+    // Rf_charIsASCII() is in the API from R 4.5.0.
     for (R_xlen_t i = 0; i < n && ascii; ++i) ascii = Rf_charIsASCII(at(i));
+#else
+    for (R_xlen_t i = 0; i < n && ascii; ++i) {
+      for (const char* c = CHAR(at(i)); *c; ++c) {
+        if (static_cast<unsigned char>(*c) >= 0x80) {
+          ascii = false;
+          break;
+        }
+      }
+    }
+#endif
     if (ascii) {
       // Replace the set that was not used last.
       ascii_last_ = 1 - ascii_last_;
@@ -2174,6 +2190,24 @@ class writer {
         break;
       }
     }
+    // A column whose key only became "_row", such as ".row" with no_dots,
+    // keeps it. As in jsonlite (make.unique() over the keys and "_row"),
+    // the row names then get the first free "_row.<n>".
+    if (f.row_names != R_NilValue && ncol > 0 && TYPEOF(keys) == STRSXP) {
+      auto taken = [&](const std::string& k) {
+        for (R_xlen_t j = 0; j < ncol; ++j)
+          if (k == CHAR(STRING_ELT(keys, j))) return true;
+        return false;
+      };
+      if (taken("_row")) {
+        std::string k;
+        for (int n = 1;; ++n) {
+          k = "_row." + std::to_string(n);
+          if (!taken(k)) break;
+        }
+        f.row_key = "\"" + k + "\"";
+      }
+    }
     // Compute per-row worst-case size for the single-ensure fast path (short
     // strings up to 128 bytes are written directly without extra ensure calls).
     if (f.all_plain) {
@@ -2374,7 +2408,9 @@ class writer {
     }
     if (f.row_names != R_NilValue) {
       out_.set_cur(p);
-      out_.literal(first ? "\"_row\":" : ",\"_row\":");
+      if (!first) out_.put(',');
+      out_.literal(f.row_key);
+      out_.put(':');
       row_name(f, row);
       out_.put('}');
       return;
@@ -2452,7 +2488,7 @@ class writer {
       first = false;
       if (!values) {
         newline(depth + 1);
-        out_.literal("\"_row\"");
+        out_.literal(f.row_key);
         colon();
       }
       row_name(f, row);
@@ -2482,7 +2518,7 @@ class writer {
         if (!first) out_.put(',');
         first = false;
         newline(depth + 1);
-        out_.literal("\"_row\"");
+        out_.literal(f.row_key);
         colon();
         out_.put('[');
         for (R_xlen_t i = 0; i < f.rows; ++i) {

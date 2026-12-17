@@ -414,6 +414,31 @@ is(json(recs, auto_unbox = TRUE),
    paste0('[{"id":1,"sub":{"x":1,"y":2}},{"id":2,"sub":{"x":3,"y":4}},',
           '{"id":3,"sub":{"café":5,"café.1":6}},{"id":4,"sub":{"x":7,"y":8}}]'))
 
+## A column whose key becomes "_row" only with no_dots keeps it, and the row
+## names take the next free key, as in jsonlite; a column named "_row" is
+## still replaced by the row names.
+rowdf <- data.frame(.row = 1:2, row.names = c("a", "b"))
+is(json(rowdf, no_dots = TRUE), '[{"_row":1,"_row.1":"a"},{"_row":2,"_row.1":"b"}]')
+is(json(rowdf, no_dots = TRUE, dataframe = "columns"), '{"_row":[1,2],"_row.1":["a","b"]}')
+is(json(rowdf, no_dots = TRUE, pretty = TRUE),
+   '[\n  {\n    "_row": 1,\n    "_row.1": "a"\n  },\n  {\n    "_row": 2,\n    "_row.1": "b"\n  }\n]')
+rowdf2 <- data.frame(.row = 1:2, `_row.1` = 3:4, row.names = c("a", "b"), check.names = FALSE)
+is(json(rowdf2, no_dots = TRUE), '[{"_row":1,"_row_1":3,"_row.1":"a"},{"_row":2,"_row_1":4,"_row.1":"b"}]')
+is(json(rowdf), '[{".row":1,"_row":"a"},{".row":2,"_row":"b"}]')
+is(suppressWarnings(json(data.frame(`_row` = 1:2, row.names = c("a", "b"), check.names = FALSE))),
+   '[{"_row":"a"},{"_row":"b"}]')
+
+## A `quote` in the user's workspace does not change how calls and symbols
+## are written with force = TRUE.
+local({
+  shapes <- list(y ~ x, base::quote(a + b), as.name("s"))
+  before <- vapply(shapes, function(s) json(s, force = TRUE), "")
+  assign("quote", function(...) stop("the user's quote"), envir = globalenv())
+  on.exit(rm("quote", envir = globalenv()))
+  after <- vapply(shapes, function(s) tryCatch(json(s, force = TRUE), error = conditionMessage), "")
+  is(after, before)
+})
+
 ## Choice arguments: the default, an explicit value, partial matching and
 ## match.arg()'s errors, with toJSON()'s defaults equal to those of the
 ## options it passes them to (.pick() in R/json.R relies on that).

@@ -144,6 +144,10 @@ digits, as in jsonlite. Where such a string is part of a vector, a matrix
 or a data frame column of numbers, that vector or column becomes a
 character vector, as in jsonlite: whole numbers in R's integer range are
 written as integers, other numbers as \code{\link[=as.character]{as.character()}} writes doubles.
+The large integer still counts as a number when an array or a field also
+holds strings: \verb{[9007199254740993, "a"]} mixes numbers and strings and
+stays a list, as every such array does here, where jsonlite returns a
+character vector.
 Numbers beyond the range of a double, such as \code{1e400} or \code{1e-400}, are
 read as \code{Inf}, \code{-Inf} or 0, as in jsonlite.
 }

@@ -142,6 +142,7 @@ rbind_pages <- function(pages) {
   if (inherits(x, "Date")) return("Date")
   if (inherits(x, "POSIXct")) return("POSIXct")
   if (is.object(x)) return("other")
+  if (is.matrix(x) && is.atomic(x)) return("matrix")
   if (is.list(x)) return("list")
   if (is.logical(x) && is.null(dim(x)) && all(is.na(x))) return("unspecified")
   switch(typeof(x), logical = "logical", integer = "integer",
@@ -167,6 +168,9 @@ rbind_pages <- function(pages) {
     target <- "list"
   } else if (all(present == "frame")) {
     target <- "frame"
+  } else if (all(present == "matrix")) {
+    if (length(unique(vapply(parts[kinds == "matrix"], ncol, 1L))) != 1L) incompatible()
+    target <- "matrix"
   } else if (all(present == "other")) {
     classes <- lapply(parts[kinds == "other"], class)
     if (length(unique(classes)) != 1L) incompatible()
@@ -179,6 +183,16 @@ rbind_pages <- function(pages) {
     return(.bind_frames(frames, sizes))
   }
   first <- parts[[match(target, kinds, nomatch = 1L)]]
+  if (target == "matrix") {
+    # Rows are stacked, as in jsonlite; a page without the column adds rows
+    # of NA.
+    pieces <- lapply(seq_along(parts), function(i) {
+      if (kinds[i] == "matrix") parts[[i]] else matrix(NA, sizes[i], ncol(first))
+    })
+    out <- do.call(rbind, pieces)
+    dimnames(out) <- if (!is.null(colnames(first))) list(NULL, colnames(first))
+    return(out)
+  }
   # A list column, also one with a class such as I(), is filled with NULL.
   fill_null <- target == "list" || (target == "other" && is.list(first))
   pieces <- vector("list", length(parts))
@@ -196,14 +210,15 @@ rbind_pages <- function(pages) {
     )
   }
   values <- unlist(pieces, recursive = FALSE, use.names = FALSE)
-  if (is.null(values)) values <- logical()
+  if (is.null(values)) values <- if (fill_null) list() else logical()
   switch(target,
     logical = as.logical(values),
     integer = as.integer(values),
     double = as.double(values),
     character = as.character(values),
+    # exclude = NULL keeps an NA level, as made by addNA().
     factor = factor(values, levels = unique(unlist(
-      lapply(parts[kinds == "factor"], levels), use.names = FALSE))),
+      lapply(parts[kinds == "factor"], levels), use.names = FALSE)), exclude = NULL),
     Date = structure(as.double(values), class = "Date"),
     POSIXct = structure(as.double(values), class = c("POSIXct", "POSIXt"),
                         tzone = attr(first, "tzone")),
