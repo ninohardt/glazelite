@@ -242,7 +242,11 @@ namespace glz::detail
    };
 
    // Extracts the member name from the signature of mangled_name<ptr_t{&fake_object<T>.value.member}>()
-   consteval std::string_view strip_member_name(std::string_view name)
+   // [glazelite] constexpr, where upstream has consteval: Apple clang 16 (LLVM 17) crashes on the
+   // call below in the static member initializer of member_nameof_impl when this is an
+   // immediate function (LLVM issue 66562). Every use is in a constant expression, so the
+   // results are the same.
+   constexpr std::string_view strip_member_name(std::string_view name)
    {
       name = name.substr(0, name.find(reflect_field::end));
       return name.substr(name.find_last_of(reflect_field::begin) + 1);

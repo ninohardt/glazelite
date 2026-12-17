@@ -1,0 +1,47 @@
+A change of glazelite's own to Glaze's member-name reflection
+(include/glaze/reflection/get_name.hpp, detail::strip_member_name). It is
+not an upstream change and is not reported upstream yet.
+
+Apple clang 16.0.0 (Xcode 16.0 to 16.2, based on LLVM 17) ends with a
+segmentation fault on every translation unit that includes this header as
+C++23:
+
+    template <auto N, class T>
+    struct member_nameof_impl
+    {
+       static constexpr auto stripped = detail::strip_member_name(detail::get_name_impl<N, T>);
+
+strip_member_name is consteval and its argument is type-dependent, so the
+call is not resolved when the class template is parsed, and the reference to
+the immediate function stays in the initializer. LLVM 17 treats the
+initializer of a static data member as an immediate-escalating context and
+tries to mark the enclosing function as escalating; there is none
+(Sema::MarkExpressionAsImmediateEscalating, a null pointer). This is LLVM
+issue 66562 (and 65985), fixed in LLVM 18 by pull request 66021; Apple clang
+17 does not have it.
+
+The function is constexpr here instead of consteval. All of its callers use
+it in constant expressions (the static member above, and a consteval function
+template that is compiled with MSVC only), so the results are the same.
+
+Found with .github/workflows/xcode16.yaml, which also checks it. Drop this
+diff when the bundled commit no longer has the fault, or when no supported
+compiler is based on LLVM 17.
+
+diff --git a/inst/include/glaze/reflection/get_name.hpp b/inst/include/glaze/reflection/get_name.hpp
+index cfac18f..cd00b9d 100644
+--- a/inst/include/glaze/reflection/get_name.hpp
++++ b/inst/include/glaze/reflection/get_name.hpp
+@@ -242,7 +242,11 @@ namespace glz::detail
+    };
+ 
+    // Extracts the member name from the signature of mangled_name<ptr_t{&fake_object<T>.value.member}>()
+-   consteval std::string_view strip_member_name(std::string_view name)
++   // [glazelite] constexpr, where upstream has consteval: Apple clang 16 (LLVM 17) crashes on the
++   // call below in the static member initializer of member_nameof_impl when this is an
++   // immediate function (LLVM issue 66562). Every use is in a constant expression, so the
++   // results are the same.
++   constexpr std::string_view strip_member_name(std::string_view name)
+    {
+       name = name.substr(0, name.find(reflect_field::end));
+       return name.substr(name.find_last_of(reflect_field::begin) + 1);

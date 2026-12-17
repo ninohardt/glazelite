@@ -51,6 +51,14 @@ authors as well and are not upstream changes:
 
 They will be dropped when the bundled commit has them.
 
+One more change is in 'reflection/get_name.hpp' only, by the glazelite
+authors, and is not an upstream change: the function
+'detail::strip_member_name' is declared 'constexpr' where upstream has
+'consteval'. Apple clang 16 (Xcode 16.0 to 16.2) ends with a segmentation
+fault on the upstream declaration, because of a fault in that compiler (LLVM
+issue 66562). The function is only used in constant expressions, so its
+results are the same.
+
 The changes from the third on are kept as unified diffs in the source
 repository, in 'tools/glaze-patches'.
 
