@@ -9,7 +9,7 @@ Use write_json() for large output."><meta property="og:image" content="https://n
 
     <a class="navbar-brand me-2" href="../index.html">glazelite</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.3.0</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.3.0.9000</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -18,6 +18,11 @@ Use write_json() for large output."><meta property="og:image" content="https://n
 
     <div id="navbar" class="collapse navbar-collapse ms-3">
       <ul class="navbar-nav me-auto"><li class="active nav-item"><a class="nav-link" href="../reference/index.html">Reference</a></li>
+<li class="nav-item dropdown">
+  <button class="nav-link dropdown-toggle" type="button" id="dropdown-articles" data-bs-toggle="dropdown" aria-expanded="false" aria-haspopup="true">Articles</button>
+  <ul class="dropdown-menu" aria-labelledby="dropdown-articles"><li><a class="dropdown-item" href="../articles/from-jsonlite.html">Moving from jsonlite</a></li>
+    <li><a class="dropdown-item" href="../articles/toml-yaml.html">TOML and YAML</a></li>
+  </ul></li>
 <li class="nav-item"><a class="nav-link" href="../news/index.html">Changelog</a></li>
       </ul><ul class="navbar-nav"><li class="nav-item"><form class="form-inline" role="search">
  <input class="form-control" type="search" name="search-input" id="search-input" autocomplete="off" aria-label="Search site" placeholder="Search for" data-search-index="../search.json"></form></li>
@@ -50,17 +55,19 @@ Use <code><a href="write_json.html">write_json()</a></code> for large output.</p
     <div class="sourceCode"><pre class="sourceCode r"><code><span><span class="fu">toJSON</span><span class="op">(</span></span>
 <span>  <span class="va">x</span>,</span>
 <span>  dataframe <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"rows"</span>, <span class="st">"columns"</span>, <span class="st">"values"</span><span class="op">)</span>,</span>
+<span>  matrix <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"rowmajor"</span>, <span class="st">"columnmajor"</span><span class="op">)</span>,</span>
 <span>  Date <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"ISO8601"</span>, <span class="st">"epoch"</span><span class="op">)</span>,</span>
 <span>  POSIXt <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"string"</span>, <span class="st">"ISO8601"</span>, <span class="st">"epoch"</span>, <span class="st">"mongo"</span><span class="op">)</span>,</span>
 <span>  factor <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"string"</span>, <span class="st">"integer"</span><span class="op">)</span>,</span>
+<span>  complex <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"string"</span>, <span class="st">"list"</span><span class="op">)</span>,</span>
+<span>  raw <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"base64"</span>, <span class="st">"hex"</span>, <span class="st">"mongo"</span>, <span class="st">"int"</span>, <span class="st">"js"</span><span class="op">)</span>,</span>
 <span>  null <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"list"</span>, <span class="st">"null"</span><span class="op">)</span>,</span>
 <span>  na <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"null"</span>, <span class="st">"string"</span><span class="op">)</span>,</span>
 <span>  auto_unbox <span class="op">=</span> <span class="cn">FALSE</span>,</span>
 <span>  digits <span class="op">=</span> <span class="cn">NA</span>,</span>
 <span>  pretty <span class="op">=</span> <span class="cn">FALSE</span>,</span>
-<span>  always_decimal <span class="op">=</span> <span class="cn">FALSE</span>,</span>
-<span>  UTC <span class="op">=</span> <span class="cn">FALSE</span>,</span>
-<span>  rownames <span class="op">=</span> <span class="cn">NULL</span></span>
+<span>  force <span class="op">=</span> <span class="cn">FALSE</span>,</span>
+<span>  <span class="va">...</span></span>
 <span><span class="op">)</span></span></code></pre></div>
     </div>
 
@@ -71,11 +78,26 @@ Use <code><a href="write_json.html">write_json()</a></code> for large output.</p
 <dl><dt id="arg-x">x<a class="anchor" aria-label="anchor" href="#arg-x"></a></dt>
 <dd><p>An atomic vector, array, list, or data frame. Array dimensions are
 written in their existing order, including dimensions of length one or
-zero. Data frames may contain matrix, list, and data-frame columns.</p></dd>
+zero; the elements of a list matrix or array are written as values.
+As in jsonlite, dates, factors written as labels and date-times written
+as text are written as plain vectors even if they have dimensions. Data
+frames may contain matrix, array, list, and data-frame columns; a row of
+an array column is its slice. A time series (<code>ts</code>, <code>mts</code>) is written as its values or its matrix, as in
+jsonlite. A <code>bit64::integer64</code> vector is written as exact integers;
+<code><a href="fromJSON.html">fromJSON()</a></code> reads integers beyond R's integer range as doubles, which
+hold them exactly only up to 2^53. Complex and raw vectors, functions,
+and <code>hms</code>, <code>blob</code>, <code>ITime</code> and other <code>vctrs</code> vectors are written as
+jsonlite writes them; see also <code>force</code>.</p></dd>
 
 
 <dt id="arg-dataframe">dataframe<a class="anchor" aria-label="anchor" href="#arg-dataframe"></a></dt>
 <dd><p>Data frame layout: rows, columns, or values.</p></dd>
+
+
+<dt id="arg-matrix">matrix<a class="anchor" aria-label="anchor" href="#arg-matrix"></a></dt>
+<dd><p>Write matrices and arrays row by row (<code>"rowmajor"</code>, the
+default) or column by column (<code>"columnmajor"</code>); this also applies to
+matrix columns of data frames written as columns.</p></dd>
 
 
 <dt id="arg-date">Date<a class="anchor" aria-label="anchor" href="#arg-date"></a></dt>
@@ -96,13 +118,32 @@ objects such as <code>{"$date": 1767323045000}</code> (<code>"mongo"</code>).</p
 integer level indices (<code>"integer"</code>).</p></dd>
 
 
+<dt id="arg-complex">complex<a class="anchor" aria-label="anchor" href="#arg-complex"></a></dt>
+<dd><p>Encode complex numbers as strings such as <code>"1+2i"</code>
+(<code>"string"</code>, the default) or as an object of real and imaginary parts
+(<code>"list"</code>). The strings have as many significant digits as <code>digits</code>, or
+15 for the default, <code>digits = NA</code> (with which jsonlite fails).</p></dd>
+
+
+<dt id="arg-raw">raw<a class="anchor" aria-label="anchor" href="#arg-raw"></a></dt>
+<dd><p>Encode raw vectors as a base64 string (<code>"base64"</code>, the
+default), as hexadecimal strings (<code>"hex"</code>), as a MongoDB binary object
+(<code>"mongo"</code>), as integers (<code>"int"</code>), or as a JavaScript <code>Uint8Array</code>
+expression (<code>"js"</code>, which is not JSON). As in jsonlite, a raw column of
+a data frame written as rows or values is written as hexadecimal
+strings.</p></dd>
+
+
 <dt id="arg-null">null<a class="anchor" aria-label="anchor" href="#arg-null"></a></dt>
 <dd><p>Encode <code>NULL</code> as an empty object, <code><a href="https://rdrr.io/r/base/Paren.html" class="external-link">{}</a></code> (<code>"list"</code>, the
 default), or as JSON <code>null</code> (<code>"null"</code>).</p></dd>
 
 
 <dt id="arg-na">na<a class="anchor" aria-label="anchor" href="#arg-na"></a></dt>
-<dd><p>Encode missing and non-finite values as JSON null or as strings.</p></dd>
+<dd><p>Encode missing values as JSON <code>null</code> (<code>"null"</code>) or as strings
+such as <code>"NA"</code> (<code>"string"</code>). When <code>na</code> is not given, missing and
+non-finite numbers are <code>null</code>, other missing values are as in jsonlite,
+and missing fields are left out of data frame rows.</p></dd>
 
 
 <dt id="arg-auto-unbox">auto_unbox<a class="anchor" aria-label="anchor" href="#arg-auto-unbox"></a></dt>
@@ -114,7 +155,7 @@ default), or as JSON <code>null</code> (<code>"null"</code>).</p></dd>
 <dd><p><code>NA</code> (the default) writes every number as the shortest text
 that reads back to the same value. A number gives the maximum number of
 decimal digits, and a number wrapped in <code><a href="https://rdrr.io/r/base/AsIs.html" class="external-link">I()</a></code> the number of significant
-digits; both round as jsonlite does.</p></dd>
+digits (at most 17); both round as jsonlite does.</p></dd>
 
 
 <dt id="arg-pretty">pretty<a class="anchor" aria-label="anchor" href="#arg-pretty"></a></dt>
@@ -122,22 +163,39 @@ digits; both round as jsonlite does.</p></dd>
 level, or the number of spaces. Pretty file output ends with a newline.</p></dd>
 
 
-<dt id="arg-always-decimal">always_decimal<a class="anchor" aria-label="anchor" href="#arg-always-decimal"></a></dt>
-<dd><p>Distinguish doubles from integers by retaining a decimal
-point or exponent in finite double output.</p></dd>
+<dt id="arg-force">force<a class="anchor" aria-label="anchor" href="#arg-force"></a></dt>
+<dd><p>Write objects that jsonlite writes only with <code>force = TRUE</code>:
+an S4 object as the list of its slots, an environment as <code><a href="https://rdrr.io/r/base/Paren.html" class="external-link">{}</a></code>, and a
+vector of an unknown class as its data. Without it, these give an error.
+jsonlite writes an integer vector of an unknown class as <code><a href="https://rdrr.io/r/base/Paren.html" class="external-link">{}</a></code>, and
+glazelite writes its numbers.</p></dd>
 
 
-<dt id="arg-utc">UTC<a class="anchor" aria-label="anchor" href="#arg-utc"></a></dt>
-<dd><p>Whether date-times are converted to UTC. With
-<code>POSIXt = "ISO8601"</code> the strings then end in <code>Z</code>.</p></dd>
-
-
-<dt id="arg-rownames">rownames<a class="anchor" aria-label="anchor" href="#arg-rownames"></a></dt>
-<dd><p>Whether row names of data frames are written, as a <code>_row</code>
-field. The default, <code>NULL</code>, writes character row names but not automatic
-ones. If a column is itself named <code>_row</code>, the row names are written in
-its place, as in jsonlite, and a warning is given; rename the column or
-set <code>rownames = FALSE</code> to keep it.</p></dd>
+<dt id="arg--">...<a class="anchor" aria-label="anchor" href="#arg--"></a></dt>
+<dd><p>Further options, as in jsonlite:</p><ul><li><p><code>always_decimal</code>: whether finite doubles keep a decimal point or
+exponent, which tells them from integers.</p></li>
+<li><p><code>UTC</code>: whether date-times are converted to UTC. With
+<code>POSIXt = "ISO8601"</code> the strings then end in <code>Z</code>.</p></li>
+<li><p><code>rownames</code>: whether row names of data frames are written, as a <code>_row</code>
+field. The default, <code>NULL</code>, writes character row names unless they
+are all digits, and not automatic ones. If a column is itself named
+<code>_row</code>, the row names are written in its place, as in jsonlite, and a
+warning is given; rename the column or set <code>rownames = FALSE</code> to keep
+it.</p></li>
+<li><p><code>keep_vec_names</code>: whether a named atomic vector is written as an
+object of scalars. As in jsonlite, a message says so.</p></li>
+<li><p><code>json_verbatim</code>: whether a string of class <code>json</code> is inserted as JSON
+text, unchecked, in place of a JSON string.</p></li>
+<li><p><code>use_signif</code>: whether <code>digits</code> counts significant digits; the default
+is <code>TRUE</code> for a number wrapped in <code><a href="https://rdrr.io/r/base/AsIs.html" class="external-link">I()</a></code>.</p></li>
+<li><p><code>time_format</code>: a <code><a href="https://rdrr.io/r/base/strptime.html" class="external-link">strftime()</a></code> format for date-times written as
+strings, in place of the default for <code>POSIXt</code>.</p></li>
+<li><p><code>fun</code>: write functions as their source lines (<code>"source"</code>, the
+default) or as a list (<code>"list"</code>).</p></li>
+<li><p><code>hms</code>: write <code>hms</code> times as strings (<code>"string"</code>, the default) or as
+seconds (<code>"secs"</code>).</p></li>
+<li><p><code>no_dots</code>: whether dots in keys are replaced by underscores.</p></li>
+</ul></dd>
 
 </dl></div>
     <div class="section level2">
@@ -148,10 +206,16 @@ set <code>rownames = FALSE</code> to keep it.</p></dd>
     </div>
     <div class="section level2">
     <h2 id="details">Details<a class="anchor" aria-label="anchor" href="#details"></a></h2>
-    <p>The arguments and the structure of the output follow
-<code><a href="https://rdrr.io/pkg/jsonlite/man/fromJSON.html" class="external-link">jsonlite::toJSON()</a></code>. Two defaults differ: numbers keep full precision
-unless <code>digits</code> is set, and missing numbers are written as <code>null</code> unless
-<code>na = "string"</code>.</p>
+    <p>The arguments and the output follow <code><a href="https://rdrr.io/pkg/jsonlite/man/fromJSON.html" class="external-link">jsonlite::toJSON()</a></code>, also for the
+arguments that jsonlite takes from <code>...</code>. Two defaults differ: numbers
+keep full precision unless <code>digits</code> is set, and when <code>na</code> is not given,
+missing and non-finite numbers are written as <code>null</code> (jsonlite writes the
+strings <code>"NA"</code>, <code>"NaN"</code>, <code>"Inf"</code> and <code>"-Inf"</code>). With <code>na</code> given, the
+output is that of jsonlite with the same <code>na</code>. Names in <code>...</code> that are
+not listed here are ignored, as in jsonlite.</p>
+<p>Where names repeat in a list or data frame, the keys are made unique as
+jsonlite does, with <code><a href="https://rdrr.io/r/base/make.unique.html" class="external-link">make.unique()</a></code> (<code>"a"</code>, <code>"a.1"</code>); an element without
+a name is keyed by its position.</p>
     </div>
     <div class="section level2">
     <h2 id="see-also">See also<a class="anchor" aria-label="anchor" href="#see-also"></a></h2>
@@ -163,12 +227,23 @@ to a file.</p></div>
     <h2 id="ref-examples">Examples<a class="anchor" aria-label="anchor" href="#ref-examples"></a></h2>
     <div class="sourceCode"><pre class="sourceCode r"><code><span class="r-in"><span><span class="fu">toJSON</span><span class="op">(</span><span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="fl">1.5</span>, <span class="cn">NA</span>, <span class="fl">3</span><span class="op">)</span><span class="op">)</span></span></span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> [1.5,null,3]</span>
+<span class="r-in"><span><span class="fu">toJSON</span><span class="op">(</span><span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="fl">1.5</span>, <span class="cn">NA</span>, <span class="fl">3</span><span class="op">)</span>, na <span class="op">=</span> <span class="st">"string"</span><span class="op">)</span></span></span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> [1.5,"NA",3]</span>
 <span class="r-in"><span><span class="fu">toJSON</span><span class="op">(</span><span class="fu"><a href="https://rdrr.io/r/base/list.html" class="external-link">list</a></span><span class="op">(</span>id <span class="op">=</span> <span class="fl">1L</span>, tags <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"a"</span>, <span class="st">"b"</span><span class="op">)</span><span class="op">)</span>, auto_unbox <span class="op">=</span> <span class="cn">TRUE</span><span class="op">)</span></span></span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> {"id":1,"tags":["a","b"]}</span>
 <span class="r-in"><span><span class="fu">toJSON</span><span class="op">(</span><span class="fu"><a href="https://rdrr.io/r/base/matrix.html" class="external-link">matrix</a></span><span class="op">(</span><span class="fl">1</span><span class="op">:</span><span class="fl">6</span>, nrow <span class="op">=</span> <span class="fl">2</span><span class="op">)</span><span class="op">)</span></span></span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> [[1,3,5],[2,4,6]]</span>
+<span class="r-in"><span><span class="fu">toJSON</span><span class="op">(</span><span class="fu"><a href="https://rdrr.io/r/base/matrix.html" class="external-link">matrix</a></span><span class="op">(</span><span class="fl">1</span><span class="op">:</span><span class="fl">6</span>, nrow <span class="op">=</span> <span class="fl">2</span><span class="op">)</span>, matrix <span class="op">=</span> <span class="st">"columnmajor"</span><span class="op">)</span></span></span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> [[1,2],[3,4],[5,6]]</span>
 <span class="r-in"><span><span class="fu">toJSON</span><span class="op">(</span><span class="va">pi</span>, digits <span class="op">=</span> <span class="fl">3</span><span class="op">)</span></span></span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> [3.142]</span>
+<span class="r-in"><span><span class="fu">toJSON</span><span class="op">(</span><span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span>a <span class="op">=</span> <span class="fl">1</span>, b <span class="op">=</span> <span class="fl">2</span><span class="op">)</span>, keep_vec_names <span class="op">=</span> <span class="cn">TRUE</span><span class="op">)</span></span></span>
+<span class="r-msg co"><span class="r-pr">#&gt;</span> Input to asJSON(keep_vec_names=TRUE) is a named vector. In a future version of jsonlite, this option will not be supported, and named vectors will be translated into arrays instead of objects. If you want JSON object output, please use a named list instead. See ?toJSON.</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> {"a":1,"b":2}</span>
+<span class="r-in"><span><span class="fu">toJSON</span><span class="op">(</span><span class="fu"><a href="https://rdrr.io/r/base/raw.html" class="external-link">as.raw</a></span><span class="op">(</span><span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="fl">1</span>, <span class="fl">2</span>, <span class="fl">255</span><span class="op">)</span><span class="op">)</span><span class="op">)</span></span></span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> ["AQL/"]</span>
+<span class="r-in"><span><span class="fu">toJSON</span><span class="op">(</span><span class="fl">1</span><span class="op">+</span><span class="fl">2i</span>, digits <span class="op">=</span> <span class="fl">3</span><span class="op">)</span></span></span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> ["1+2i"]</span>
 <span class="r-in"><span></span></span>
 <span class="r-in"><span><span class="va">df</span> <span class="op">&lt;-</span> <span class="fu"><a href="https://rdrr.io/r/base/data.frame.html" class="external-link">data.frame</a></span><span class="op">(</span>id <span class="op">=</span> <span class="fl">1</span><span class="op">:</span><span class="fl">2</span>, group <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/factor.html" class="external-link">factor</a></span><span class="op">(</span><span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"a"</span>, <span class="st">"b"</span><span class="op">)</span><span class="op">)</span>,</span></span>
 <span class="r-in"><span>                 day <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/as.Date.html" class="external-link">as.Date</a></span><span class="op">(</span><span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"2026-01-31"</span>, <span class="cn">NA</span><span class="op">)</span><span class="op">)</span><span class="op">)</span></span></span>

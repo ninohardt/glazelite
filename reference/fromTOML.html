@@ -15,7 +15,7 @@ mean the same."><meta property="og:image" content="https://ninohardt.github.io/g
 
     <a class="navbar-brand me-2" href="../index.html">glazelite</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.3.0</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.3.0.9000</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -24,6 +24,11 @@ mean the same."><meta property="og:image" content="https://ninohardt.github.io/g
 
     <div id="navbar" class="collapse navbar-collapse ms-3">
       <ul class="navbar-nav me-auto"><li class="active nav-item"><a class="nav-link" href="../reference/index.html">Reference</a></li>
+<li class="nav-item dropdown">
+  <button class="nav-link dropdown-toggle" type="button" id="dropdown-articles" data-bs-toggle="dropdown" aria-expanded="false" aria-haspopup="true">Articles</button>
+  <ul class="dropdown-menu" aria-labelledby="dropdown-articles"><li><a class="dropdown-item" href="../articles/from-jsonlite.html">Moving from jsonlite</a></li>
+    <li><a class="dropdown-item" href="../articles/toml-yaml.html">TOML and YAML</a></li>
+  </ul></li>
 <li class="nav-item"><a class="nav-link" href="../news/index.html">Changelog</a></li>
       </ul><ul class="navbar-nav"><li class="nav-item"><form class="form-inline" role="search">
  <input class="form-control" type="search" name="search-input" id="search-input" autocomplete="off" aria-label="Search site" placeholder="Search for" data-search-index="../search.json"></form></li>
@@ -87,8 +92,7 @@ for each line. A file path is not read; use <code>readTOML()</code> for a file.<
 
 
 <dt id="arg-simplifydataframe">simplifyDataFrame<a class="anchor" aria-label="anchor" href="#arg-simplifydataframe"></a></dt>
-<dd><p>Simplify arrays of records to data frames. Has no
-effect unless <code>simplifyVector</code> is also <code>TRUE</code>.</p></dd>
+<dd><p>Simplify arrays of records to data frames.</p></dd>
 
 
 <dt id="arg-simplifymatrix">simplifyMatrix<a class="anchor" aria-label="anchor" href="#arg-simplifymatrix"></a></dt>
@@ -98,10 +102,10 @@ higher-dimensional arrays. Has no effect unless <code>simplifyVector</code> is a
 
 
 <dt id="arg-nesteddataframe">nestedDataFrame<a class="anchor" aria-label="anchor" href="#arg-nesteddataframe"></a></dt>
-<dd><p>In a data frame, whether a field that holds objects
+<dd><p>In a data frame, whether a field that holds tables
 becomes a data frame column, as in jsonlite, or, if <code>FALSE</code>, a list
-column of named lists. Has no effect unless <code>simplifyDataFrame</code> is in
-effect. jsonlite has no such argument.</p></dd>
+column of named lists. Has no effect unless <code>simplifyDataFrame</code> is
+<code>TRUE</code>. See the section Simplification of <code><a href="fromJSON.html">fromJSON()</a></code>.</p></dd>
 
 
 <dt id="arg-path">path<a class="anchor" aria-label="anchor" href="#arg-path"></a></dt>

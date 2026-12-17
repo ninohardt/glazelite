@@ -42,8 +42,7 @@ readTOML(
 
 - simplifyDataFrame:
 
-  Simplify arrays of records to data frames. Has no effect unless
-  `simplifyVector` is also `TRUE`.
+  Simplify arrays of records to data frames.
 
 - simplifyMatrix:
 
@@ -52,10 +51,11 @@ readTOML(
 
 - nestedDataFrame:
 
-  In a data frame, whether a field that holds objects becomes a data
+  In a data frame, whether a field that holds tables becomes a data
   frame column, as in jsonlite, or, if `FALSE`, a list column of named
-  lists. Has no effect unless `simplifyDataFrame` is in effect. jsonlite
-  has no such argument.
+  lists. Has no effect unless `simplifyDataFrame` is `TRUE`. See the
+  section Simplification of
+  [`fromJSON()`](https://ninohardt.github.io/glazelite/reference/fromJSON.md).
 
 - path:
 

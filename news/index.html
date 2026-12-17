@@ -7,7 +7,7 @@
 
     <a class="navbar-brand me-2" href="../index.html">glazelite</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.3.0</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.3.0.9000</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -16,6 +16,11 @@
 
     <div id="navbar" class="collapse navbar-collapse ms-3">
       <ul class="navbar-nav me-auto"><li class="nav-item"><a class="nav-link" href="../reference/index.html">Reference</a></li>
+<li class="nav-item dropdown">
+  <button class="nav-link dropdown-toggle" type="button" id="dropdown-articles" data-bs-toggle="dropdown" aria-expanded="false" aria-haspopup="true">Articles</button>
+  <ul class="dropdown-menu" aria-labelledby="dropdown-articles"><li><a class="dropdown-item" href="../articles/from-jsonlite.html">Moving from jsonlite</a></li>
+    <li><a class="dropdown-item" href="../articles/toml-yaml.html">TOML and YAML</a></li>
+  </ul></li>
 <li class="active nav-item"><a class="nav-link" href="../news/index.html">Changelog</a></li>
       </ul><ul class="navbar-nav"><li class="nav-item"><form class="form-inline" role="search">
  <input class="form-control" type="search" name="search-input" id="search-input" autocomplete="off" aria-label="Search site" placeholder="Search for" data-search-index="../search.json"></form></li>
@@ -38,7 +43,52 @@
     </div>
 
     <div class="section level2">
-<h2 class="pkg-version" data-toc-text="0.3.0" id="glazelite-030">glazelite 0.3.0<a class="anchor" aria-label="anchor" href="#glazelite-030"></a></h2>
+<h2 class="pkg-version" data-toc-text="development version" id="glazelite-development-version">glazelite (development version)<a class="anchor" aria-label="anchor" href="#glazelite-development-version"></a></h2>
+<p>This release closes the gaps that the reverse dependencies of jsonlite run into: the arguments and functions they use, and the cases where glazelite gave a different result. jsonlite 2.0.0 is the reference. Two defaults stay different and documented: <code>digits = NA</code> (all digits) instead of 4, and with <code>na</code> left out, missing and non-finite numbers are <code>null</code> instead of strings.</p>
+<div class="section level3">
+<h3 id="changes-that-can-break-existing-code-development-version">Changes that can break existing code<a class="anchor" aria-label="anchor" href="#changes-that-can-break-existing-code-development-version"></a></h3>
+<ul><li>
+<code><a href="../reference/toJSON.html">toJSON()</a></code> has jsonlite’s arguments in jsonlite’s order: <code>x, dataframe, matrix, Date, POSIXt, factor, complex, raw, null, na, auto_unbox, digits, pretty, force, ...</code>. Calls that give arguments after <code>x</code> by position now mean other arguments (the second is <code>matrix</code>). <code>always_decimal</code>, <code>UTC</code>, <code>rownames</code> and jsonlite’s other options are taken by name from <code>...</code>, and names jsonlite does not know are ignored, as in jsonlite; 0.3.0 stopped with “unused argument”.</li>
+<li>
+<code>fromJSON(txt, simplifyVector, simplifyDataFrame, simplifyMatrix, flatten, ...)</code>: the fifth argument is now <code>flatten</code>; <code>nestedDataFrame</code> and <code>bigint_as_char</code> are taken by name. When anything is simplified, an unknown argument is an error, as in jsonlite.</li>
+<li>
+<code><a href="../reference/fromJSON.html">fromJSON()</a></code> tries its text as JSON before it tries it as a file name, so <code>fromJSON("1")</code> is <code>1L</code> even where a file <code>1</code> exists. A string starting with <code>http://</code> or <code>https://</code> that is not JSON is downloaded, as in jsonlite.</li>
+<li>
+<code>na = "null"</code> (given explicitly) writes <code>null</code> fields in the records of a data frame, as jsonlite does; 0.3.0 left them out. Without <code>na</code>, missing fields are still left out.</li>
+<li>Repeated names in a list give unique keys (<code>a</code>, <code>a.1</code>) and unnamed elements of a partly named list are keyed by their position, as in jsonlite. 0.3.0 wrote the names as they were.</li>
+<li>Character row names that are all digits are not written unless <code>rownames = TRUE</code>, as in jsonlite.</li>
+<li>A field <code>_row</code> in records becomes the row names of the data frame, so a data frame with row names comes back unchanged from <code><a href="../reference/toJSON.html">toJSON()</a></code> and <code><a href="../reference/fromJSON.html">fromJSON()</a></code>. <code><a href="../reference/fromTOML.html">fromTOML()</a></code> and <code><a href="../reference/fromYAML.html">fromYAML()</a></code> keep it as a column.</li>
+<li>
+<code>simplifyDataFrame = TRUE</code> gives data frames also when <code>simplifyVector = FALSE</code>, as in jsonlite (also in <code><a href="../reference/read_json.html">read_json()</a></code>, <code><a href="../reference/fromJSON.html">parse_json()</a></code>, <code><a href="../reference/fromTOML.html">fromTOML()</a></code> and <code><a href="../reference/fromYAML.html">fromYAML()</a></code>).</li>
+<li>
+<code>digits = I(n)</code> and <code>use_signif = TRUE</code> give up to 17 significant digits in JSON, as in jsonlite; 0.3.0 stopped at 15. TOML and YAML keep 15.</li>
+<li>
+<code><a href="../reference/stream_out.html">stream_out()</a></code> writes to the console when <code>con</code> is left out, as in jsonlite.</li>
+</ul></div>
+<div class="section level3">
+<h3 id="new-development-version">New<a class="anchor" aria-label="anchor" href="#new-development-version"></a></h3>
+<ul><li>
+<code><a href="../reference/fromJSON.html">fromJSON()</a></code> reads a character vector (joined with line breaks, as DT and <code><a href="https://rdrr.io/r/base/system2.html" class="external-link">system2()</a></code> output need), a connection, a URL, and gzip, bzip2 or xz files; a UTF-8 byte-order mark at the start of a file or string gives jsonlite’s warning instead of an error. New <code>flatten</code> and <code>bigint_as_char</code> arguments. <code><a href="../reference/read_json.html">read_json()</a></code> reads URLs too.</li>
+<li>Numbers beyond the range of a double read as <code>Inf</code>, <code>-Inf</code> or 0, as in jsonlite; 0.3.0 rejected the document. <code><a href="../reference/prettify.html">validate()</a></code>, <code><a href="../reference/prettify.html">minify()</a></code> and <code><a href="../reference/prettify.html">prettify()</a></code> accept them too.</li>
+<li>New <code><a href="../reference/fromJSON.html">parse_json()</a></code>, <code><a href="../reference/flatten.html">flatten()</a></code> and <code><a href="../reference/rbind_pages.html">rbind_pages()</a></code>, as in jsonlite.</li>
+<li>
+<code><a href="../reference/toJSON.html">toJSON()</a></code> writes complex numbers (<code>complex = "string"</code> or <code>"list"</code>), raw vectors (<code>raw = "base64"</code>, <code>"hex"</code>, <code>"mongo"</code>, <code>"int"</code> or <code>"js"</code>), functions (<code>fun</code>), pairlists, <code>hms</code> (<code>hms</code>), <code>blob</code>, data.table’s <code>ITime</code>, vctrs vectors and, with <code>force = TRUE</code>, S4 objects, environments and other classes, as jsonlite does. With <code>force = TRUE</code>, an integer vector of another class is written as its numbers; jsonlite writes <code><a href="https://rdrr.io/r/base/Paren.html" class="external-link">{}</a></code> and loses the data, as for <code><a href="https://rdrr.io/r/base/summary.html" class="external-link">summary()</a></code> of a character vector from R 4.6 (jsonlite issue 479). New options <code>matrix = "columnmajor"</code>, <code>keep_vec_names</code>, <code>json_verbatim</code>, <code>time_format</code>, <code>use_signif</code> and <code>no_dots</code>. <code><a href="../reference/stream_out.html">stream_out()</a></code> gains <code>prefix</code>.</li>
+<li>
+<code><a href="../reference/toJSON.html">toJSON()</a></code> writes list matrices and arrays, and data frame columns of more than two dimensions, as jsonlite does; 0.3.0 stopped with “unsupported array type”. Dates, factors written as labels and date-times written as text are written flat even when they have dimensions, as in jsonlite.</li>
+<li>New <code><a href="../reference/serializeJSON.html">serializeJSON()</a></code> and <code><a href="../reference/serializeJSON.html">unserializeJSON()</a></code>, <code><a href="../reference/base64_enc.html">base64_enc()</a></code>, <code><a href="../reference/base64_enc.html">base64_dec()</a></code>, <code><a href="../reference/base64_enc.html">base64url_enc()</a></code>, <code><a href="../reference/base64_enc.html">base64url_dec()</a></code>, <code><a href="../reference/as_gzjson_raw.html">as_gzjson_raw()</a></code>, <code><a href="../reference/as_gzjson_raw.html">as_gzjson_b64()</a></code>, <code><a href="../reference/as_gzjson_raw.html">parse_gzjson_raw()</a></code> and <code><a href="../reference/as_gzjson_raw.html">parse_gzjson_b64()</a></code>, as in jsonlite. <code><a href="../reference/serializeJSON.html">serializeJSON()</a></code> writes the same text as jsonlite, and each package reads the other’s. <code><a href="../reference/serializeJSON.html">serializeJSON()</a></code> and the base64 functions also work where <code><a href="../reference/glazelite_available.html">glazelite_available()</a></code> is <code>FALSE</code>.</li>
+</ul></div>
+<div class="section level3">
+<h3 id="other-changes-development-version">Other changes<a class="anchor" aria-label="anchor" href="#other-changes-development-version"></a></h3>
+<ul><li><p><code><a href="../reference/stream_out.html">stream_out()</a></code> to a connection writes each page from its own rows, as jsonlite does. 0.3.0 formatted the date-times of the whole data frame for every page, so 50,000 rows with a date-time column took 43 seconds.</p></li>
+<li><p>Warnings and messages from R code that the writers call (a <code>time_format</code>, <code><a href="https://rdrr.io/r/base/format.html" class="external-link">format()</a></code> and <code><a href="https://rdrr.io/r/base/character.html" class="external-link">as.character()</a></code> methods) reach the caller’s handlers, so <code><a href="https://rdrr.io/r/base/warning.html" class="external-link">suppressWarnings()</a></code> and <code>options(warn = 2)</code> work for them, and their errors keep their message.</p></li>
+<li><p>Names that are equal but in different encodings give unique keys (<code>"café"</code>, <code>"café.1"</code>), as in jsonlite.</p></li>
+<li><p><code>always_decimal</code> does not apply to dates and date-times written as numbers, as in jsonlite.</p></li>
+<li><p><code><a href="../reference/toJSON.html">toJSON()</a></code>, <code><a href="../reference/write_json.html">write_json()</a></code>, <code><a href="../reference/stream_out.html">stream_out()</a></code>, <code><a href="../reference/toTOML.html">toTOML()</a></code> and <code><a href="../reference/toYAML.html">toYAML()</a></code> write time series as jsonlite does: a <code>ts</code> as its values and an <code>mts</code> as its matrix. Objects whose class names <code>matrix</code> or <code>array</code> explicitly are written like any matrix or array. 0.3.0 stopped with “unsupported R class”.</p></li>
+<li><p>The same functions write <code>bit64::integer64</code> vectors as exact integers, also beyond 2^53, as jsonlite does. A missing value follows <code>na</code>, as for other numbers; <code>digits</code> and <code>always_decimal</code> do not apply. Reading such numbers still gives doubles.</p></li>
+</ul></div>
+</div>
+    <div class="section level2">
+<h2 class="pkg-version" data-toc-text="0.3.0" id="glazelite-030">glazelite 0.3.0<a class="anchor" aria-label="anchor" href="#glazelite-030"></a></h2><p class="text-muted">CRAN release: 2026-12-16</p>
 <div class="section level3">
 <h3 id="fixed-0-3-0">Fixed<a class="anchor" aria-label="anchor" href="#fixed-0-3-0"></a></h3>
 <ul><li>On Windows, <code><a href="../reference/read_json.html">read_json()</a></code>, <code><a href="../reference/fromJSON.html">fromJSON()</a></code> with a file path and <code><a href="../reference/stream_in.html">stream_in()</a></code> with a file path can read files of 2 GiB and more. 0.2.0 stopped there with the error “cannot read JSON file”, because it asked for the whole file in one read, which Windows refuses above 2^31 - 1 bytes. Files are now read in pieces of 64 MiB. Writing was not affected.</li>

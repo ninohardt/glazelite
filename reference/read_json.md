@@ -9,41 +9,28 @@ with a `handler` to process large NDJSON files page by page.
 ## Usage
 
 ``` r
-read_json(
-  path,
-  simplifyVector = FALSE,
-  simplifyDataFrame = simplifyVector,
-  simplifyMatrix = simplifyVector,
-  nestedDataFrame = TRUE
-)
+read_json(path, simplifyVector = FALSE, ...)
 ```
 
 ## Arguments
 
 - path:
 
-  Input file path.
+  Input file path, or a URL starting with `http://`, `https://`,
+  `ftp://`, `ftps://` or `file://`, which is read with
+  [`base::url()`](https://rdrr.io/r/base/connections.html), as jsonlite
+  reads it with [`file()`](https://rdrr.io/r/base/connections.html).
 
 - simplifyVector:
 
   Simplify arrays of scalar values to atomic vectors.
 
-- simplifyDataFrame:
+- ...:
 
-  Simplify arrays of records to data frames. Has no effect unless
-  `simplifyVector` is also `TRUE`.
-
-- simplifyMatrix:
-
-  Simplify regular arrays of arrays to matrices and higher-dimensional
-  arrays. Has no effect unless `simplifyVector` is also `TRUE`.
-
-- nestedDataFrame:
-
-  In a data frame, whether a field that holds objects becomes a data
-  frame column, as in jsonlite, or, if `FALSE`, a list column of named
-  lists. Has no effect unless `simplifyDataFrame` is in effect. jsonlite
-  has no such argument.
+  Further arguments of
+  [`fromJSON()`](https://ninohardt.github.io/glazelite/reference/fromJSON.md),
+  such as `simplifyDataFrame`, `simplifyMatrix`, `flatten`,
+  `bigint_as_char` and `nestedDataFrame`.
 
 ## Value
 
@@ -54,7 +41,10 @@ JSON scalar; and `NULL` for JSON `null`.
 ## Details
 
 As in jsonlite, `read_json()` returns nested lists unless
-`simplifyVector = TRUE`.
+`simplifyVector = TRUE`, and `simplifyDataFrame` and `simplifyMatrix`
+default to `simplifyVector`. A file that starts with a UTF-8 byte-order
+mark gives a warning and is read without it, and a compressed file
+(gzip, bzip2 or xz) is decompressed, as in jsonlite.
 
 ## See also
 

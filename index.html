@@ -15,9 +15,9 @@
 <script src="deps/bootstrap-5.3.8/bootstrap.bundle.min.js"></script><link href="deps/font-awesome-6.5.2/css/all.min.css" rel="stylesheet">
 <link href="deps/font-awesome-6.5.2/css/v4-shims.min.css" rel="stylesheet">
 <script src="deps/headroom-0.11.0/headroom.min.js"></script><script src="deps/headroom-0.11.0/jQuery.headroom.min.js"></script><script src="deps/bootstrap-toc-1.0.1/bootstrap-toc.min.js"></script><script src="deps/clipboard.js-2.0.11/clipboard.min.js"></script><script src="deps/search-1.0.0/autocomplete.jquery.min.js"></script><script src="deps/search-1.0.0/fuse.min.js"></script><script src="deps/search-1.0.0/mark.min.js"></script><!-- pkgdown --><script src="pkgdown.js"></script><meta property="og:title" content="glazelite: the Glaze C++ library for R. Fast JSON, plus TOML and YAML">
-<meta name="description" content="The Glaze C++ library for R. Read and write JSON with a fast subset of the jsonlite interface that can also stream large documents to disk, and read and write TOML and YAML with the same rules.
+<meta name="description" content="The Glaze C++ library for R. Read and write JSON with the functions and arguments of jsonlite, fast and able to stream large documents to disk, and read and write TOML and YAML with the same rules.
 ">
-<meta property="og:description" content="The Glaze C++ library for R. Read and write JSON with a fast subset of the jsonlite interface that can also stream large documents to disk, and read and write TOML and YAML with the same rules.
+<meta property="og:description" content="The Glaze C++ library for R. Read and write JSON with the functions and arguments of jsonlite, fast and able to stream large documents to disk, and read and write TOML and YAML with the same rules.
 ">
 <meta property="og:image" content="https://ninohardt.github.io/glazelite/logo.png">
 </head>
@@ -29,7 +29,7 @@
 
     <a class="navbar-brand me-2" href="index.html">glazelite</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.3.0</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.3.0.9000</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -39,6 +39,13 @@
     <div id="navbar" class="collapse navbar-collapse ms-3">
       <ul class="navbar-nav me-auto">
 <li class="nav-item"><a class="nav-link" href="reference/index.html">Reference</a></li>
+<li class="nav-item dropdown">
+  <button class="nav-link dropdown-toggle" type="button" id="dropdown-articles" data-bs-toggle="dropdown" aria-expanded="false" aria-haspopup="true">Articles</button>
+  <ul class="dropdown-menu" aria-labelledby="dropdown-articles">
+<li><a class="dropdown-item" href="articles/from-jsonlite.html">Moving from jsonlite</a></li>
+    <li><a class="dropdown-item" href="articles/toml-yaml.html">TOML and YAML</a></li>
+  </ul>
+</li>
 <li class="nav-item"><a class="nav-link" href="news/index.html">Changelog</a></li>
       </ul>
 <ul class="navbar-nav">
@@ -92,7 +99,11 @@
 <code class="sourceCode R"><span><span class="co"># released version from CRAN</span></span>
 <span><span class="fu"><a href="https://rdrr.io/r/utils/install.packages.html" class="external-link">install.packages</a></span><span class="op">(</span><span class="st">"glazelite"</span><span class="op">)</span></span>
 <span></span>
-<span><span class="co"># development version from GitHub</span></span>
+<span><span class="co"># development version from r-universe (binaries, no compiler needed)</span></span>
+<span><span class="fu"><a href="https://rdrr.io/r/utils/install.packages.html" class="external-link">install.packages</a></span><span class="op">(</span><span class="st">"glazelite"</span>,</span>
+<span>  repos <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"https://ninohardt.r-universe.dev"</span>, <span class="st">"https://cloud.r-project.org"</span><span class="op">)</span><span class="op">)</span></span>
+<span></span>
+<span><span class="co"># development version from GitHub (builds from source)</span></span>
 <span><span class="co"># install.packages("remotes")</span></span>
 <span><span class="fu">remotes</span><span class="fu">::</span><span class="fu">install_github</span><span class="op">(</span><span class="st">"ninohardt/glazelite"</span><span class="op">)</span></span></code></pre></div>
 <p>Building from source needs R 4.3.0 or later and a C++23 compiler; upstream Glaze currently tests with GCC 13+ and Clang 19+.</p>
@@ -286,79 +297,13 @@
 <div class="section level2">
 <h2 id="a-substitute-for-jsonlite">A substitute for jsonlite<a class="anchor" aria-label="anchor" href="#a-substitute-for-jsonlite"></a>
 </h2>
-<p>glazelite uses jsonlite’s function names and argument names, so common code keeps working when <code><a href="https://jeroen.r-universe.dev/jsonlite" class="external-link">library(jsonlite)</a></code> is replaced with <code><a href="https://ninohardt.github.io/glazelite/">library(glazelite)</a></code>. That covers <code><a href="reference/toJSON.html">toJSON()</a></code>, <code><a href="reference/fromJSON.html">fromJSON()</a></code>, <code><a href="reference/write_json.html">write_json()</a></code>, <code><a href="reference/read_json.html">read_json()</a></code>, <code><a href="reference/stream_in.html">stream_in()</a></code>, <code><a href="reference/stream_out.html">stream_out()</a></code>, <code><a href="reference/unbox.html">unbox()</a></code>, <code><a href="reference/prettify.html">prettify()</a></code>, <code><a href="reference/prettify.html">minify()</a></code> and <code><a href="reference/prettify.html">validate()</a></code>.</p>
-<p>The compatibility tests compare vectors, arrays, lists, dates, date-times, data frame layouts, row names and numeric rounding with jsonlite. When a data frame has a column named <code>_row</code> and its row names are written, the row names take the place of that column, as in jsonlite; glazelite also warns.</p>
+<p>glazelite uses jsonlite’s function names and arguments, so code keeps working when <code><a href="https://jeroen.r-universe.dev/jsonlite" class="external-link">library(jsonlite)</a></code> is replaced with <code><a href="https://ninohardt.github.io/glazelite/">library(glazelite)</a></code>. That covers <code><a href="reference/toJSON.html">toJSON()</a></code>, <code><a href="reference/fromJSON.html">fromJSON()</a></code>, <code><a href="reference/fromJSON.html">parse_json()</a></code>, <code><a href="reference/write_json.html">write_json()</a></code>, <code><a href="reference/read_json.html">read_json()</a></code>, <code><a href="reference/stream_in.html">stream_in()</a></code>, <code><a href="reference/stream_out.html">stream_out()</a></code>, <code><a href="reference/unbox.html">unbox()</a></code>, <code><a href="reference/prettify.html">prettify()</a></code>, <code><a href="reference/prettify.html">minify()</a></code>, <code><a href="reference/prettify.html">validate()</a></code>, <code><a href="reference/flatten.html">flatten()</a></code>, <code><a href="reference/rbind_pages.html">rbind_pages()</a></code>, <code><a href="reference/serializeJSON.html">serializeJSON()</a></code>, <code><a href="reference/serializeJSON.html">unserializeJSON()</a></code>, and the base64 and gzjson functions.</p>
 <p>Two defaults differ on purpose:</p>
 <ul>
-<li>Numbers keep full precision: every double is written as the shortest text that reads back to the same value. jsonlite rounds to four decimal digits by default, so <code>toJSON(pi)</code> is <code>[3.1416]</code> there and <code>[3.141592653589793]</code> here. Use <code>digits = 4</code> for jsonlite’s output.</li>
+<li>Numbers keep full precision. jsonlite rounds to four decimal places by default, so <code>toJSON(pi)</code> is <code>[3.1416]</code> there and <code>[3.141592653589793]</code> here. Use <code>digits = 4</code> for jsonlite’s output.</li>
 <li>Missing and non-finite numbers are written as <code>null</code>. jsonlite writes the strings <code>"NA"</code>, <code>"NaN"</code> and <code>"Inf"</code>; <code>na = "string"</code> does the same here.</li>
 </ul>
-<p>yyjsonr, another fast JSON package for R, makes a different trade-off: it has its own interface (<code>write_json_str()</code>, <code>read_json_str()</code>, options objects), and what it writes differs from jsonlite in places. With default options (jsonlite with <code>digits = NA</code>, yyjsonr 0.1.22):</p>
-<table class="table">
-<colgroup>
-<col width="23%">
-<col width="55%">
-<col width="20%">
-</colgroup>
-<thead><tr>
-<th>R object</th>
-<th>jsonlite and glazelite</th>
-<th>yyjsonr</th>
-</tr></thead>
-<tbody>
-<tr>
-<td><code>c(1.5, 2)</code></td>
-<td><code>[1.5,2]</code></td>
-<td><code>[1.5,2.0]</code></td>
-</tr>
-<tr>
-<td><code>array(1:4)</code></td>
-<td><code>[1,2,3,4]</code></td>
-<td>error</td>
-</tr>
-<tr>
-<td><code>array(1:12, c(2, 3, 2))</code></td>
-<td><code>[[[1,7],[3,9],[5,11]],[[2,8],[4,10],[6,12]]]</code></td>
-<td><code>[[[1,3,5],[2,4,6]],[[7,9,11],[8,10,12]]]</code></td>
-</tr>
-<tr>
-<td><code>array(1:16, c(2, 2, 2, 2))</code></td>
-<td>four nested levels</td>
-<td>error: more than three dimensions</td>
-</tr>
-<tr>
-<td><code>array(integer(), c(2, 0, 3))</code></td>
-<td><code>[[],[]]</code></td>
-<td><code>[[[],[]],[[],[]],[[],[]]]</code></td>
-</tr>
-<tr>
-<td>data frame with a 2 x 2 matrix column <code>m</code>
-</td>
-<td><code>[{"id":1,"m":[1,3]},{"id":2,"m":[2,4]}]</code></td>
-<td><code>[{"id":1,"m":1},{"id":2,"m":2}]</code></td>
-</tr>
-<tr>
-<td><code>data.frame(id = 1:2, v = c(NA, 2.5))</code></td>
-<td><code>[{"id":1},{"id":2,"v":2.5}]</code></td>
-<td><code>[{"id":1,"v":null},{"id":2,"v":2.5}]</code></td>
-</tr>
-</tbody>
-</table>
-<p>glazelite does not cover all of jsonlite. What is missing or different:</p>
-<ul>
-<li>Complex and raw vectors, and objects of classes other than factors, dates and date-times, raise an error instead of being converted.</li>
-<li>With the default <code>digits = NA</code>, exponents are written as <code>1E20</code> rather than <code>1e+20</code>. Both are valid JSON for the same number.</li>
-<li>Duplicated names in a list are written as they are; jsonlite makes them unique.</li>
-<li>When reading, arrays of mixed types stay lists instead of being coerced to character, and so do arrays of records in which a field holds scalars of different types, where jsonlite returns a data frame. The <code>flatten</code> argument is not available.</li>
-<li>Number spelling affects the R type. For example, <code>1e2</code> becomes <code>100L</code>, while <code>1.0</code> and <code>100e-2</code> become doubles.</li>
-<li>
-<code><a href="reference/fromJSON.html">fromJSON()</a></code> reads a JSON string or a file path, but not a URL.</li>
-<li>
-<code>serializeJSON()</code>, <code>rbind_pages()</code> and the base64 helpers are not provided.</li>
-</ul>
-<p>Two arguments have no counterpart in jsonlite.</p>
-<p><code><a href="reference/stream_in.html">stream_in()</a></code> reads a file path as UTF-8, which is what JSON requires, and does not convert it. For a file in another encoding, name it, as in <code>stream_in(path, encoding = "latin1")</code>; R then converts the text while reading, which is several times slower.</p>
-<p>In a data frame, a field that holds objects becomes a data frame column with one column for every key, as in jsonlite. Where the keys are data, such as <code>{"id": 1, "score": {"ann": 3}}</code> in one record and <code>{"id": 2, "score": {"bob": 5}}</code> in the next, that column gets one mostly empty column per key, and a result of 8000 such records needs about 250 MB. With <code>nestedDataFrame = FALSE</code>, <code><a href="reference/fromJSON.html">fromJSON()</a></code>, <code><a href="reference/read_json.html">read_json()</a></code> and <code><a href="reference/stream_in.html">stream_in()</a></code> return such a field as a list column of named lists, whose size grows with the input.</p>
+<p>Where jsonlite’s users have reported its behaviour as a problem in its issue tracker, glazelite does what they asked for. Examples: the string <code>"NA"</code> (Namibia) stays a string, numbers are read correctly in a decimal comma locale, and <code>force = TRUE</code> keeps the values of a classed integer vector. The vignette <a href="https://ninohardt.github.io/glazelite/articles/from-jsonlite.html">Moving from jsonlite</a> lists every difference and the reason for it.</p>
 </div>
 <div class="section level2">
 <h2 id="large-files">Large files<a class="anchor" aria-label="anchor" href="#large-files"></a>
@@ -373,97 +318,15 @@
 <div class="section level2">
 <h2 id="other-formats">Other formats<a class="anchor" aria-label="anchor" href="#other-formats"></a>
 </h2>
-<p>From version 0.3.0 on, glazelite also reads and writes TOML and YAML, two of the other formats that Glaze supports; 0.2.0 reads and writes JSON only. The aim is that standard R objects can be written and read back unchanged, as far as each format allows, with the same rules as for JSON. The discussion is in <a href="https://github.com/ninohardt/glazelite/issues/1" class="external-link">issue 1</a>.</p>
-<div class="section level3">
-<h3 id="toml">TOML<a class="anchor" aria-label="anchor" href="#toml"></a>
-</h3>
+<p>glazelite also reads and writes TOML and YAML, with the rules of <code><a href="reference/fromJSON.html">fromJSON()</a></code> and <code><a href="reference/toJSON.html">toJSON()</a></code>, so that standard R objects can be written and read back unchanged as far as each format allows:</p>
 <div class="sourceCode" id="cb10"><pre class="downlit sourceCode r">
-<code class="sourceCode R"><span><span class="fu"><a href="reference/fromTOML.html">fromTOML</a></span><span class="op">(</span><span class="st">'</span></span>
-<span><span class="st">released = 2026-12-14</span></span>
-<span><span class="st"></span></span>
-<span><span class="st">[[user]]</span></span>
-<span><span class="st">name = "Ann"</span></span>
-<span><span class="st">admin = true</span></span>
-<span><span class="st"></span></span>
-<span><span class="st">[[user]]</span></span>
-<span><span class="st">name = "Bob"</span></span>
-<span><span class="st">admin = false</span></span>
-<span><span class="st">'</span><span class="op">)</span></span>
-<span><span class="co">#&gt; $released</span></span>
-<span><span class="co">#&gt; [1] "2026-12-14"</span></span>
-<span><span class="co">#&gt;</span></span>
-<span><span class="co">#&gt; $user</span></span>
-<span><span class="co">#&gt;   name admin</span></span>
-<span><span class="co">#&gt; 1  Ann  TRUE</span></span>
-<span><span class="co">#&gt; 2  Bob FALSE</span></span></code></pre></div>
-<p><code><a href="reference/fromTOML.html">fromTOML()</a></code> takes text and <code><a href="reference/fromTOML.html">readTOML()</a></code> a file. The result is what <code><a href="reference/fromJSON.html">fromJSON()</a></code> returns for the same data, with the same arguments. A TOML date becomes a <code>Date</code>, a date with a time a <code>POSIXct</code> in UTC, and <code>inf</code> and <code>nan</code> become <code>Inf</code> and <code>NaN</code>. The reader follows TOML 1.1. Of the 720 tests of the public <a href="https://github.com/toml-lang/toml-test" class="external-link">toml-test</a> suite it rejects all 502 invalid documents and reads 214 of the 218 valid ones as expected; the other 4 contain the character U+0000, which R strings cannot hold, and are an error. Three more differences come from R’s types: an integer outside R’s integer range is a double, a time of day alone is a string, and a date with a time and no offset is read as UTC.</p>
-<p><code><a href="reference/toTOML.html">toTOML()</a></code> gives text and <code><a href="reference/toTOML.html">writeTOML()</a></code> writes a file:</p>
-<div class="sourceCode" id="cb11"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="va">config</span> <span class="op">&lt;-</span> <span class="fu"><a href="https://rdrr.io/r/base/list.html" class="external-link">list</a></span><span class="op">(</span></span>
 <span>  title <span class="op">=</span> <span class="st">"Example"</span>,</span>
-<span>  released <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/as.Date.html" class="external-link">as.Date</a></span><span class="op">(</span><span class="st">"2026-12-14"</span><span class="op">)</span>,</span>
-<span>  server <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/list.html" class="external-link">list</a></span><span class="op">(</span>host <span class="op">=</span> <span class="st">"localhost"</span>, ports <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="fl">8001L</span>, <span class="fl">8002L</span><span class="op">)</span><span class="op">)</span>,</span>
-<span>  user <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/data.frame.html" class="external-link">data.frame</a></span><span class="op">(</span>name <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"Ann"</span>, <span class="st">"Bob"</span><span class="op">)</span>, admin <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="cn">TRUE</span>, <span class="cn">FALSE</span><span class="op">)</span><span class="op">)</span></span>
-<span><span class="op">)</span></span>
-<span><span class="fu"><a href="reference/toTOML.html">toTOML</a></span><span class="op">(</span><span class="va">config</span><span class="op">)</span></span>
-<span><span class="co">#&gt; title = "Example"</span></span>
-<span><span class="co">#&gt; released = 2026-12-14</span></span>
-<span><span class="co">#&gt;</span></span>
-<span><span class="co">#&gt; [server]</span></span>
-<span><span class="co">#&gt; host = "localhost"</span></span>
-<span><span class="co">#&gt; ports = [8001, 8002]</span></span>
-<span><span class="co">#&gt;</span></span>
-<span><span class="co">#&gt; [[user]]</span></span>
-<span><span class="co">#&gt; name = "Ann"</span></span>
-<span><span class="co">#&gt; admin = true</span></span>
-<span><span class="co">#&gt;</span></span>
-<span><span class="co">#&gt; [[user]]</span></span>
-<span><span class="co">#&gt; name = "Bob"</span></span>
-<span><span class="co">#&gt; admin = false</span></span>
-<span></span>
-<span><span class="fu"><a href="https://rdrr.io/r/base/identical.html" class="external-link">identical</a></span><span class="op">(</span><span class="fu"><a href="reference/fromTOML.html">fromTOML</a></span><span class="op">(</span><span class="fu"><a href="reference/toTOML.html">toTOML</a></span><span class="op">(</span><span class="va">config</span><span class="op">)</span><span class="op">)</span>, <span class="va">config</span><span class="op">)</span></span>
-<span><span class="co">#&gt; [1] TRUE</span></span></code></pre></div>
-<p>An object means for TOML what it means for <code><a href="reference/toJSON.html">toJSON()</a></code>: a named list is a table, a data frame an array of tables, a matrix an array of arrays. TOML has no place for a plain value after a section, and the argument <code>layout</code> says what happens to a table that a plain value follows. With <code>"ordered"</code>, the default, the members of a list keep their order and such a table is written with dotted keys (<code>server.host = "localhost"</code>), so that the list is read back as it was. With <code>"sections"</code> every table is a section and the plain values of each table are written first. TOML has no missing value either: a missing cell of a data frame is left out of its row and read back as missing, and <code>NA</code> or <code>NULL</code> anywhere else is an error. Each of the 214 valid documents of the toml-test suite that <code><a href="reference/fromTOML.html">fromTOML()</a></code> reads is written and read back unchanged when it is read as a list (<code>simplifyVector = FALSE</code>). With the default arguments 213 are: in one, a list of single values is written like a vector and comes back as a vector.</p>
-</div>
-<div class="section level3">
-<h3 id="yaml">YAML<a class="anchor" aria-label="anchor" href="#yaml"></a>
-</h3>
-<div class="sourceCode" id="cb12"><pre class="downlit sourceCode r">
-<code class="sourceCode R"><span><span class="fu"><a href="reference/fromYAML.html">fromYAML</a></span><span class="op">(</span><span class="st">"</span></span>
-<span><span class="st">title: Example</span></span>
-<span><span class="st">answer: yes</span></span>
-<span><span class="st">expires: 30 days</span></span>
-<span><span class="st">users:</span></span>
-<span><span class="st">  - name: Ann</span></span>
-<span><span class="st">    admin: true</span></span>
-<span><span class="st">  - name: Bob</span></span>
-<span><span class="st">    admin: false</span></span>
-<span><span class="st">"</span><span class="op">)</span></span>
-<span><span class="co">#&gt; $title</span></span>
-<span><span class="co">#&gt; [1] "Example"</span></span>
-<span><span class="co">#&gt;</span></span>
-<span><span class="co">#&gt; $answer</span></span>
-<span><span class="co">#&gt; [1] "yes"</span></span>
-<span><span class="co">#&gt;</span></span>
-<span><span class="co">#&gt; $expires</span></span>
-<span><span class="co">#&gt; [1] "30 days"</span></span>
-<span><span class="co">#&gt;</span></span>
-<span><span class="co">#&gt; $users</span></span>
-<span><span class="co">#&gt;   name admin</span></span>
-<span><span class="co">#&gt; 1  Ann  TRUE</span></span>
-<span><span class="co">#&gt; 2  Bob FALSE</span></span></code></pre></div>
-<p><code><a href="reference/fromYAML.html">fromYAML()</a></code> takes text and <code><a href="reference/fromYAML.html">readYAML()</a></code> a file. The result is what <code><a href="reference/fromJSON.html">fromJSON()</a></code> returns for the same data, with the same arguments. Plain values follow YAML 1.2, so <code>yes</code>, <code>no</code>, <code>on</code> and <code>off</code> are strings and not logical values as in YAML 1.1, a key <code>y</code> stays <code>y</code>, and <code>1e3</code> is a number. Dates stay strings, because YAML 1.2 has no type for them. Anchors and aliases are resolved. Text that holds several documents is an error, and a key that a mapping gives more than once keeps its last value, as in <code><a href="reference/fromJSON.html">fromJSON()</a></code>, with a warning that names it.</p>
-<p>The reader is Glaze’s, with changes that Glaze does not have: a value that starts like a number and goes on, such as <code>30 days</code> or <code>1,000</code>, is a string and not a syntax error (a pull request that Glaze has not merged yet); the content below an anchor that stands alone on its line is read as the value of that anchor; only the numbers of the YAML 1.2 core schema are numbers, so <code>1_000</code> and <code>0b11</code> are strings; a block scalar that ends the text without a line break gets none; and a flow sequence may hold single pairs, as in <code>[a: 1, b: 2]</code>. Of the 402 tests of the public <a href="https://github.com/yaml/yaml-test-suite" class="external-link">yaml-test-suite</a> it rejects all 94 invalid documents and reads 254 of the 256 valid documents that have a JSON form as expected; the 18 valid streams of several documents are the error described above. The other two end in a block scalar without a final line break: the suite expects one at its end, and glazelite, like the yaml package, adds none. Mappings and sequences can be nested 64 levels deep.</p>
-<div class="sourceCode" id="cb13"><pre class="downlit sourceCode r">
-<code class="sourceCode R"><span><span class="va">config</span> <span class="op">&lt;-</span> <span class="fu"><a href="https://rdrr.io/r/base/list.html" class="external-link">list</a></span><span class="op">(</span></span>
-<span>  title <span class="op">=</span> <span class="st">"Example"</span>,</span>
-<span>  answer <span class="op">=</span> <span class="st">"yes"</span>,</span>
 <span>  server <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/list.html" class="external-link">list</a></span><span class="op">(</span>host <span class="op">=</span> <span class="st">"localhost"</span>, ports <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="fl">8001L</span>, <span class="fl">8002L</span><span class="op">)</span><span class="op">)</span>,</span>
 <span>  users <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/data.frame.html" class="external-link">data.frame</a></span><span class="op">(</span>name <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"Ann"</span>, <span class="st">"Bob"</span><span class="op">)</span>, admin <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="cn">TRUE</span>, <span class="cn">FALSE</span><span class="op">)</span><span class="op">)</span></span>
 <span><span class="op">)</span></span>
 <span><span class="fu"><a href="reference/toYAML.html">toYAML</a></span><span class="op">(</span><span class="va">config</span><span class="op">)</span></span>
 <span><span class="co">#&gt; title: Example</span></span>
-<span><span class="co">#&gt; answer: "yes"</span></span>
 <span><span class="co">#&gt; server:</span></span>
 <span><span class="co">#&gt;   host: localhost</span></span>
 <span><span class="co">#&gt;   ports: [8001, 8002]</span></span>
@@ -473,12 +336,9 @@
 <span><span class="co">#&gt;   - name: Bob</span></span>
 <span><span class="co">#&gt;     admin: false</span></span>
 <span></span>
-<span><span class="fu"><a href="https://rdrr.io/r/base/identical.html" class="external-link">identical</a></span><span class="op">(</span><span class="fu"><a href="reference/fromYAML.html">fromYAML</a></span><span class="op">(</span><span class="fu"><a href="reference/toYAML.html">toYAML</a></span><span class="op">(</span><span class="va">config</span><span class="op">)</span><span class="op">)</span>, <span class="va">config</span><span class="op">)</span></span>
+<span><span class="fu"><a href="https://rdrr.io/r/base/identical.html" class="external-link">identical</a></span><span class="op">(</span><span class="fu"><a href="reference/fromTOML.html">fromTOML</a></span><span class="op">(</span><span class="fu"><a href="reference/toTOML.html">toTOML</a></span><span class="op">(</span><span class="va">config</span><span class="op">)</span><span class="op">)</span>, <span class="va">config</span><span class="op">)</span></span>
 <span><span class="co">#&gt; [1] TRUE</span></span></code></pre></div>
-<p><code><a href="reference/toYAML.html">toYAML()</a></code> returns text and <code><a href="reference/toYAML.html">writeYAML()</a></code> writes a file. An object means for YAML what it means for <code><a href="reference/toJSON.html">toJSON()</a></code>: a named list is a mapping, a data frame a sequence of mappings, a matrix a sequence of sequences. The layout follows from the kind of each value: a mapping is a block, a vector is one line, and any other sequence is a block.</p>
-<p>A string is put in quotes wherever some YAML reader could take it for something else. That includes the words and forms that readers of YAML 1.1, such as the yaml package and PyYAML, turn into logical values, numbers and dates: <code>"yes"</code>, <code>"no"</code>, <code>"on"</code>, <code>"null"</code>, <code>"1e3"</code>, <code>"2026-12-14"</code>. A file written by <code><a href="reference/toYAML.html">writeYAML()</a></code> therefore reads the same there as in <code><a href="reference/fromYAML.html">fromYAML()</a></code>. <code>Inf</code>, <code>-Inf</code> and <code>NaN</code> are written as <code>.inf</code>, <code>-.inf</code> and <code>.nan</code>, and <code>NA</code> and <code>NULL</code> as <code>null</code>, also in the rows of a data frame. A <code>Date</code> and a <code>POSIXct</code> are written as a date and a time in UTC without quotes, and come back from <code><a href="reference/fromYAML.html">fromYAML()</a></code> as strings.</p>
-<p><code><a href="reference/fromYAML.html">fromYAML()</a></code> reads vectors, matrices, data frames and lists of them back as they were. What is not kept is what <code><a href="reference/toJSON.html">toJSON()</a></code> and <code><a href="reference/fromJSON.html">fromJSON()</a></code> do not keep either, and the help page of <code><a href="reference/toYAML.html">toYAML()</a></code> lists it. As in <code><a href="reference/toTOML.html">toTOML()</a></code>, <code>auto_unbox</code> is <code>TRUE</code> by default.</p>
-</div>
+<p>The vignette <a href="https://ninohardt.github.io/glazelite/articles/toml-yaml.html">TOML and YAML</a> describes both, with the results of the public TOML and YAML test suites.</p>
 </div>
 <div class="section level2">
 <h2 id="credits">Credits<a class="anchor" aria-label="anchor" href="#credits"></a>

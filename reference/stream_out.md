@@ -8,7 +8,7 @@ output as an R string.
 ## Usage
 
 ``` r
-stream_out(x, con, pagesize = 500L, verbose = FALSE, ...)
+stream_out(x, con = stdout(), pagesize = 500, verbose = TRUE, prefix = "", ...)
 ```
 
 ## Arguments
@@ -19,7 +19,8 @@ stream_out(x, con, pagesize = 500L, verbose = FALSE, ...)
 
 - con:
 
-  A file path or a connection, for example `gzfile("x.json.gz")`.
+  A file path or a connection, for example `gzfile("x.json.gz")`; by
+  default the console, as in jsonlite.
 
 - pagesize:
 
@@ -29,6 +30,11 @@ stream_out(x, con, pagesize = 500L, verbose = FALSE, ...)
 - verbose:
 
   Accepted for compatibility with jsonlite and ignored.
+
+- prefix:
+
+  Text written before every record, such as the ASCII record separator
+  of JSON text sequences (RFC 7464).
 
 - ...:
 

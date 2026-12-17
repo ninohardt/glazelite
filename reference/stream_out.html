@@ -13,7 +13,7 @@ output as an R string."><meta property="og:image" content="https://ninohardt.git
 
     <a class="navbar-brand me-2" href="../index.html">glazelite</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.3.0</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.3.0.9000</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -22,6 +22,11 @@ output as an R string."><meta property="og:image" content="https://ninohardt.git
 
     <div id="navbar" class="collapse navbar-collapse ms-3">
       <ul class="navbar-nav me-auto"><li class="active nav-item"><a class="nav-link" href="../reference/index.html">Reference</a></li>
+<li class="nav-item dropdown">
+  <button class="nav-link dropdown-toggle" type="button" id="dropdown-articles" data-bs-toggle="dropdown" aria-expanded="false" aria-haspopup="true">Articles</button>
+  <ul class="dropdown-menu" aria-labelledby="dropdown-articles"><li><a class="dropdown-item" href="../articles/from-jsonlite.html">Moving from jsonlite</a></li>
+    <li><a class="dropdown-item" href="../articles/toml-yaml.html">TOML and YAML</a></li>
+  </ul></li>
 <li class="nav-item"><a class="nav-link" href="../news/index.html">Changelog</a></li>
       </ul><ul class="navbar-nav"><li class="nav-item"><form class="form-inline" role="search">
  <input class="form-control" type="search" name="search-input" id="search-input" autocomplete="off" aria-label="Search site" placeholder="Search for" data-search-index="../search.json"></form></li>
@@ -53,7 +58,7 @@ output as an R string.</p>
 
     <div class="section level2">
     <h2 id="ref-usage">Usage<a class="anchor" aria-label="anchor" href="#ref-usage"></a></h2>
-    <div class="sourceCode"><pre class="sourceCode r"><code><span><span class="fu">stream_out</span><span class="op">(</span><span class="va">x</span>, <span class="va">con</span>, pagesize <span class="op">=</span> <span class="fl">500L</span>, verbose <span class="op">=</span> <span class="cn">FALSE</span>, <span class="va">...</span><span class="op">)</span></span></code></pre></div>
+    <div class="sourceCode"><pre class="sourceCode r"><code><span><span class="fu">stream_out</span><span class="op">(</span><span class="va">x</span>, con <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/showConnections.html" class="external-link">stdout</a></span><span class="op">(</span><span class="op">)</span>, pagesize <span class="op">=</span> <span class="fl">500</span>, verbose <span class="op">=</span> <span class="cn">TRUE</span>, prefix <span class="op">=</span> <span class="st">""</span>, <span class="va">...</span><span class="op">)</span></span></code></pre></div>
     </div>
 
     <div class="section level2">
@@ -65,7 +70,8 @@ output as an R string.</p>
 
 
 <dt id="arg-con">con<a class="anchor" aria-label="anchor" href="#arg-con"></a></dt>
-<dd><p>A file path or a connection, for example <code>gzfile("x.json.gz")</code>.</p></dd>
+<dd><p>A file path or a connection, for example <code>gzfile("x.json.gz")</code>;
+by default the console, as in jsonlite.</p></dd>
 
 
 <dt id="arg-pagesize">pagesize<a class="anchor" aria-label="anchor" href="#arg-pagesize"></a></dt>
@@ -75,6 +81,11 @@ at a time, up to <code>.Machine$integer.max</code>.</p></dd>
 
 <dt id="arg-verbose">verbose<a class="anchor" aria-label="anchor" href="#arg-verbose"></a></dt>
 <dd><p>Accepted for compatibility with jsonlite and ignored.</p></dd>
+
+
+<dt id="arg-prefix">prefix<a class="anchor" aria-label="anchor" href="#arg-prefix"></a></dt>
+<dd><p>Text written before every record, such as the ASCII record
+separator of JSON text sequences (RFC 7464).</p></dd>
 
 
 <dt id="arg--">...<a class="anchor" aria-label="anchor" href="#arg--"></a></dt>
