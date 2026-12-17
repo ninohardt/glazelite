@@ -129,6 +129,11 @@ instead of 4, and with `na` left out, missing and non-finite numbers are
   0.3.0 formatted the date-times of the whole data frame for every page,
   so 50,000 rows with a date-time column took 43 seconds.
 
+- The package compiles with Apple clang 16 (Xcode 16.0 to 16.2). That
+  compiler crashed on one line of the bundled Glaze headers, so
+  installing from source failed there, for 0.2.0 and 0.3.0 as well.
+  CRAN’s binary packages were not affected.
+
 - Warnings and messages from R code that the writers call (a
   `time_format`, [`format()`](https://rdrr.io/r/base/format.html) and
   [`as.character()`](https://rdrr.io/r/base/character.html) methods)
