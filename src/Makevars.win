@@ -1,2 +1,5 @@
 CXX_STD = CXX23
-PKG_CPPFLAGS = -I../inst/include
+# mingw's printf, which rounds exact ties to even as glibc does. g++'s
+# standard library selects it anyway; clang with libc++ (Windows on arm64)
+# would otherwise use the UCRT printf, which rounds ties away from zero.
+PKG_CPPFLAGS = -I../inst/include -D__USE_MINGW_ANSI_STDIO=1

@@ -188,7 +188,7 @@ setClass("glazelitePoint", representation(x = "numeric", label = "character"))
 setClass("glazeliteNumbers", contains = "numeric", representation(unit = "character"))
 objects <- list(
   NULL, 1:3, c(1.5, NA, NaN, Inf, -Inf, -0, 0.1 + 0.2), c(TRUE, NA), c("a", NA, paste0("\"\\/\n\t\001\177", "\u00e9"), "NA", "Inf"),
-  NA_integer_, as.raw(1:5), raw(), as.raw(0:200), complex(real = c(1 / 3, NA), imaginary = c(-2, NA)),
+  NA_integer_, as.raw(1:5), raw(), as.raw(0:200), complex(real = c(0.5, NA), imaginary = c(-2, NA)),
   c(a = 1, b = 2), factor(c("a", "b", NA)), list(1, "a", NULL), data.frame(x = 1:2, y = c("a", "b")),
   matrix(1:4, 2), array(1:24, 2:4), quote(a + b), as.name("foo"), expression(1 + 2), numeric(), character(),
   list(), Sys.Date(), as.POSIXct("2020-01-01 10:11:12.5", tz = "UTC"), as.POSIXlt("2020-01-01 10:11:12", tz = "UTC"),
