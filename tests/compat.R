@@ -158,7 +158,21 @@ if (requireNamespace("jsonlite", quietly = TRUE)) {
   same <- function(...) {
     theirs <- as.character(jsonlite::toJSON(...))
     ours <- json(...)
-    if (!identical(ours, theirs)) stop("jsonlite wrote ", theirs, "\n  glazelite wrote ", ours)
+    if (!identical(ours, theirs)) {
+      # R CMD check shows the last lines of the output only, so the message
+      # names the elements that differ instead of both texts in full.
+      a <- strsplit(theirs, ",", fixed = TRUE)[[1]]
+      b <- strsplit(ours, ",", fixed = TRUE)[[1]]
+      if (length(a) == length(b) && length(a) > 20L) {
+        i <- utils::head(which(a != b), 8L)
+        x <- ..1
+        value <- if (is.double(x) && length(x) == length(a)) sprintf(" (value %a)", x[i]) else ""
+        stop(sum(a != b), " of ", length(a), " elements differ; the first, as jsonlite | glazelite:\n",
+             paste0("  [", i, "] ", a[i], " | ", b[i], value, collapse = "\n"),
+             "\n  arguments: ", paste(deparse(list(...)[-1]), collapse = " "), call. = FALSE)
+      }
+      stop("jsonlite wrote ", theirs, "\n  glazelite wrote ", ours)
+    }
   }
   set.seed(42)
   same(as.Date(round(runif(2000, -200000, 200000)), origin = "1970-01-01"))
