@@ -59,7 +59,9 @@ check(identical(error_text(base64_dec(NULL)), "is.raw(input) is not TRUE"), "bas
 check(identical(error_text(base64_dec(NA)), "is.raw(input) is not TRUE"), "base64_dec(NA)")
 check(identical(base64url_dec("-_8"), as.raw(c(251, 255))), "base64url_dec")
 check(identical(base64url_dec(c("aGVs", "bG8")), charToRaw("hel")), "base64url_dec uses the first string only")
-check(identical(base64url_dec(as.raw(1)), as.raw(0xd3)), "base64url_dec of raw decodes its hex text, as jsonlite")
+# jsonlite decodes the hexadecimal text of the first byte ("2d" for "-").
+check(identical(base64url_dec(charToRaw("-_8")), as.raw(c(251, 255))), "base64url_dec of raw decodes its bytes as text")
+check(identical(base64url_dec(raw()), raw()), "base64url_dec of no bytes")
 check(identical(base64url_dec("a\r\nGVsbG8"), hello), "base64url_dec ignores line breaks for the padding")
 check(identical(error_text(base64url_dec("YW Jj")), "Error in base64 decode"), "base64url_dec counts a space for the padding")
 check(identical(base64url_dec(""), raw()), "base64url_dec of an empty string")
@@ -360,6 +362,9 @@ if (has_jsonlite) {
   for (x in list(NULL, character(), NA, NA_character_, 1:3, c("a", "b"), "\u00e9", as.raw(c(0x61, 0x47)), factor("YQ=="),
                  c("aGVs", "bG8="), "\u00e9QQ", c("YQ", "\u00e9"))) {
     for (f in c("base64_enc", "base64_dec", "base64url_enc", "base64url_dec")) {
+      # base64url_dec() of raw bytes reads them as text; jsonlite decodes the
+      # hexadecimal text of the first byte (tested above).
+      if (f == "base64url_dec" && is.raw(x)) next
       check(identical(outcome(get(f), x), outcome(getExportedValue("jsonlite", f), x)),
             paste(f, "differs from jsonlite for", deparse(x)))
     }

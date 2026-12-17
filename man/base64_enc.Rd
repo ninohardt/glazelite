@@ -19,7 +19,9 @@ base64url_dec(input)
 \item{input}{A raw vector or a character vector. The elements of a
 character vector are joined with newlines, and its bytes are encoded or
 decoded as they are, without a change of encoding. For the encoders,
-\code{NULL} gives \code{NA}.}
+\code{NULL} gives \code{NA}. The decoders read a raw vector as the text its bytes
+spell; jsonlite's \code{base64url_dec()} decodes the hexadecimal text of its
+first byte instead.}
 }
 \value{
 The encoders return a string, the decoders a raw vector.

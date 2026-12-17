@@ -21,7 +21,9 @@
 #' @param input A raw vector or a character vector. The elements of a
 #'   character vector are joined with newlines, and its bytes are encoded or
 #'   decoded as they are, without a change of encoding. For the encoders,
-#'   `NULL` gives `NA`.
+#'   `NULL` gives `NA`. The decoders read a raw vector as the text its bytes
+#'   spell; jsonlite's `base64url_dec()` decodes the hexadecimal text of its
+#'   first byte instead.
 #' @return The encoders return a string, the decoders a raw vector.
 #' @examples
 #' base64_enc("Hello, world!")
@@ -50,6 +52,9 @@ base64url_enc <- function(input) {
 #' @rdname base64_enc
 #' @export
 base64url_dec <- function(input) {
+  # The bytes of the text, as base64_dec() takes them; jsonlite decodes the
+  # hexadecimal text of the first byte instead.
+  if (is.raw(input)) input <- rawToChar(input)
   if (is.character(input) && length(input) == 1L && !is.na(input)) {
     # NULL for text that is not all ASCII.
     out <- .Call(glazelite_base64_decode, input, TRUE)
