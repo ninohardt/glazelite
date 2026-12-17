@@ -5,8 +5,11 @@
 # other compilers. This job compiles each source file with Xcode 16.2 under
 # several sets of flags, writes a table of the results to the job summary,
 # and uploads the compiler output, clang's crash reports and the preprocessed
-# sources that clang saves when it crashes. It passes whether or not clang
-# crashes.
+# sources that clang saves when it crashes. For each source file that crashes
+# clang, it then cuts the preprocessed source to its first N lines and finds,
+# by bisection, the smallest N at which clang still crashes; the code just
+# before that line, and the header and line it comes from, go to the job
+# summary. It passes whether or not clang crashes.
 on:
   workflow_dispatch:
 
@@ -82,6 +85,48 @@ jobs:
           compile src/glaze_reader.cpp O2-g-no-align "-Wall -g -O2"
           cp ~/Library/Logs/DiagnosticReports/clang* "$out/" 2>/dev/null || true
           ls -la "$out"
+
+      - name: Find where clang crashes
+        run: |
+          set +e
+          out="$RUNNER_TEMP/xcode16"
+          mkdir -p "$out"
+          CXX=$(R CMD config CXX23)
+          STD=$(R CMD config CXX23STD)
+          BASE=$(R CMD config CXX23FLAGS)
+          CPPFLAGS="$(R CMD config --cppflags) -DNDEBUG -I../inst/include -I/opt/R/$(uname -m)/include"
+          summary="$GITHUB_STEP_SUMMARY"
+          crashes() {
+            # 0 if clang crashes on the first $2 lines of $1.
+            head -n "$2" "$1" > /tmp/cut.cpp
+            $CXX $STD $BASE -fsyntax-only -w -ferror-limit=0 -fno-crash-diagnostics /tmp/cut.cpp > /tmp/cut.log 2>&1
+            grep -q "frontend command failed\|Segmentation fault\|unable to execute command" /tmp/cut.log
+          }
+          for name in glaze_reader glaze_toml glaze_yaml; do
+            pre="$out/$name-preprocessed.cpp"
+            (cd src && $CXX $STD $CPPFLAGS -fPIC $BASE -E "$name.cpp" -o "$pre")
+            total=$(wc -l < "$pre" | tr -d ' ')
+            echo "## $name.cpp on $(uname -m): $total preprocessed lines" >> "$summary"
+            if ! crashes "$pre" "$total"; then
+              echo "clang does not crash on the whole preprocessed file with -fsyntax-only:" >> "$summary"
+              echo '```' >> "$summary"; tail -20 /tmp/cut.log >> "$summary"; echo '```' >> "$summary"
+              continue
+            fi
+            lo=0; hi=$total; steps=0
+            while [ $((hi - lo)) -gt 1 ]; do
+              mid=$(( (lo + hi) / 2 ))
+              if crashes "$pre" "$mid"; then hi=$mid; else lo=$mid; fi
+              steps=$((steps + 1))
+            done
+            origin=$(awk -v n="$hi" 'NR < n && /^# [0-9]+ "/ { line = $2; file = $3; pos = NR } END { print file ":" line + (n - pos - 1) }' "$pre")
+            echo "clang crashes from line $hi on ($steps steps); that line comes from $origin" | tee -a "$summary"
+            echo '```cpp' >> "$summary"
+            sed -n "$((hi > 60 ? hi - 60 : 1)),${hi}p" "$pre" | grep -v '^# [0-9]' | cut -c1-240 | tee -a "$summary"
+            echo '```' >> "$summary"
+            sed -n "$((hi > 400 ? hi - 400 : 1)),$((hi + 20))p" "$pre" > "$out/$name-around-crash.cpp"
+          done
+          # The full preprocessed files are large; keep only the excerpts.
+          rm -f "$out"/*-preprocessed.cpp
 
       - uses: actions/upload-artifact@v4
         if: always()
