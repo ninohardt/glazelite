@@ -211,89 +211,28 @@ Rscript tools/benchmark.R 5 glazelite,yyjsonr,jsonlite
 
 ## A substitute for jsonlite
 
-glazelite uses jsonlite's function names and argument names, so common code
-keeps working when `library(jsonlite)` is replaced with `library(glazelite)`.
+glazelite uses jsonlite's function names and arguments, so code keeps
+working when `library(jsonlite)` is replaced with `library(glazelite)`.
 That covers `toJSON()`, `fromJSON()`, `parse_json()`, `write_json()`,
 `read_json()`, `stream_in()`, `stream_out()`, `unbox()`, `prettify()`,
 `minify()`, `validate()`, `flatten()`, `rbind_pages()`, `serializeJSON()`,
 `unserializeJSON()`, and the base64 and gzjson functions.
 
-The compatibility tests compare vectors, arrays, lists, dates, date-times,
-data frame layouts, row names and numeric rounding with jsonlite. When a
-data frame has a column named `_row` and its row names are written, the row
-names take the place of that column, as in jsonlite; glazelite also warns.
-
 Two defaults differ on purpose:
 
-* Numbers keep full precision: every double is written as the shortest text
-  that reads back to the same value. jsonlite rounds to four decimal digits by
-  default, so `toJSON(pi)` is `[3.1416]` there and `[3.141592653589793]` here.
-  Use `digits = 4` for jsonlite's output.
+* Numbers keep full precision. jsonlite rounds to four decimal places by
+  default, so `toJSON(pi)` is `[3.1416]` there and `[3.141592653589793]`
+  here. Use `digits = 4` for jsonlite's output.
 * Missing and non-finite numbers are written as `null`. jsonlite writes the
   strings `"NA"`, `"NaN"` and `"Inf"`; `na = "string"` does the same here.
 
-yyjsonr, another fast JSON package for R, makes a different trade-off: it has
-its own interface (`write_json_str()`, `read_json_str()`, options objects),
-and what it writes differs from jsonlite in places. With default options
-(jsonlite with `digits = NA`, yyjsonr 0.1.22):
-
-| R object | jsonlite and glazelite | yyjsonr |
-|----------|------------------------|---------|
-| `c(1.5, 2)` | `[1.5,2]` | `[1.5,2.0]` |
-| `array(1:4)` | `[1,2,3,4]` | error |
-| `array(1:12, c(2, 3, 2))` | `[[[1,7],[3,9],[5,11]],[[2,8],[4,10],[6,12]]]` | `[[[1,3,5],[2,4,6]],[[7,9,11],[8,10,12]]]` |
-| `array(1:16, c(2, 2, 2, 2))` | four nested levels | error: more than three dimensions |
-| `array(integer(), c(2, 0, 3))` | `[[],[]]` | `[[[],[]],[[],[]],[[],[]]]` |
-| data frame with a 2 x 2 matrix column `m` | `[{"id":1,"m":[1,3]},{"id":2,"m":[2,4]}]` | `[{"id":1,"m":1},{"id":2,"m":2}]` |
-| `data.frame(id = 1:2, v = c(NA, 2.5))` | `[{"id":1},{"id":2,"v":2.5}]` | `[{"id":1,"v":null},{"id":2,"v":2.5}]` |
-
-Other differences from jsonlite, when writing:
-
-* With the default `digits = NA`, exponents are written as `1E20` rather than
-  `1e+20`. Both are valid JSON for the same number.
-* A list with a class of its own is written as a list; jsonlite needs
-  `force = TRUE` for it.
-* With `force = TRUE`, an integer vector of a class of its own is written as
-  its numbers, like a double vector. jsonlite writes `{}` and loses the data
-  ([jsonlite issue 479](https://github.com/jeroen/jsonlite/issues/479)).
-* `auto_unbox = TRUE` also unboxes date-times written with
-  `POSIXt = "mongo"`.
-* `stream_out()` uses `auto_unbox = TRUE` unless told otherwise, so a list
-  column element of length one is written as a single value.
-* Complex numbers with `digits = NA` get 15 significant digits; jsonlite
-  stops with an error.
-
-When reading:
-
-* Arrays of mixed types stay lists instead of being coerced to character.
-  So do arrays of records with a `null` element, or in which a field holds
-  values of different types, where jsonlite returns a data frame.
-* Number spelling affects the R type. For example, `1e2` becomes `100L`,
-  while `1.0` and `100e-2` become doubles.
-* The strings `"NA"`, `"NaN"`, `"Inf"` and `"-Inf"` stay strings. jsonlite
-  turns an array of only such strings into missing or infinite values, so a
-  country code `"NA"` (Namibia) becomes `NA` there.
-* A repeated key keeps its last value; jsonlite keeps both.
-* `{"$date": ...}` objects are not turned into date-times.
-* Comments are an error, as JSON has no comments; jsonlite skips them.
-* `fromJSON()` also reads text connections, which jsonlite rejects.
-
-Two arguments have no counterpart in jsonlite.
-
-`stream_in()` reads a file path as UTF-8, which is what JSON requires, and
-does not convert it. For a file in another encoding, name it, as in
-`stream_in(path, encoding = "latin1")`; R then converts the text while
-reading, which is several times slower.
-
-In a data frame, a field that
-holds objects becomes a data frame column with one column for every key, as
-in jsonlite. Where the keys are data, such as
-`{"id": 1, "score": {"ann": 3}}` in one record and
-`{"id": 2, "score": {"bob": 5}}` in the next, that column gets one mostly
-empty column per key, and a result of 8000 such records needs about 250 MB.
-With `nestedDataFrame = FALSE`, `fromJSON()`, `read_json()` and
-`stream_in()` return such a field as a list column of named lists, whose
-size grows with the input.
+Where jsonlite's users have reported its behaviour as a problem in its
+issue tracker, glazelite does what they asked for. Examples: the string
+`"NA"` (Namibia) stays a string, numbers are read correctly in a decimal
+comma locale, and `force = TRUE` keeps the values of a classed integer
+vector. The vignette
+[Moving from jsonlite](https://ninohardt.github.io/glazelite/articles/from-jsonlite.html)
+lists every difference and the reason for it.
 
 ## Large files
 
@@ -327,152 +266,18 @@ Rscript tools/large-files.R
 
 ## Other formats
 
-From version 0.3.0 on, glazelite also reads and writes TOML and YAML, two
-of the other formats that Glaze supports; 0.2.0 reads and writes JSON only.
-The aim is that standard R objects can be written and read back unchanged,
-as far as each format allows, with the same rules as for JSON. The
-discussion is in [issue 1](https://github.com/ninohardt/glazelite/issues/1).
-
-### TOML
-
-```r
-fromTOML('
-released = 2026-12-14
-
-[[user]]
-name = "Ann"
-admin = true
-
-[[user]]
-name = "Bob"
-admin = false
-')
-#> $released
-#> [1] "2026-12-14"
-#>
-#> $user
-#>   name admin
-#> 1  Ann  TRUE
-#> 2  Bob FALSE
-```
-
-`fromTOML()` takes text and `readTOML()` a file. The result is what
-`fromJSON()` returns for the same data, with the same arguments. A TOML date
-becomes a `Date`, a date with a time a `POSIXct` in UTC, and `inf` and `nan`
-become `Inf` and `NaN`. The reader follows TOML 1.1. Of the 720 tests of the
-public [toml-test](https://github.com/toml-lang/toml-test) suite it rejects
-all 502 invalid documents and reads 214 of the 218 valid ones as expected;
-the other 4 contain the character U+0000, which R strings cannot hold, and
-are an error. Three more differences come from R's types: an integer outside
-R's integer range is a double, a time of day alone is a string, and a date
-with a time and no offset is read as UTC.
-
-`toTOML()` gives text and `writeTOML()` writes a file:
+glazelite also reads and writes TOML and YAML, with the rules of
+`fromJSON()` and `toJSON()`, so that standard R objects can be written and
+read back unchanged as far as each format allows:
 
 ```r
 config <- list(
   title = "Example",
-  released = as.Date("2026-12-14"),
-  server = list(host = "localhost", ports = c(8001L, 8002L)),
-  user = data.frame(name = c("Ann", "Bob"), admin = c(TRUE, FALSE))
-)
-toTOML(config)
-#> title = "Example"
-#> released = 2026-12-14
-#>
-#> [server]
-#> host = "localhost"
-#> ports = [8001, 8002]
-#>
-#> [[user]]
-#> name = "Ann"
-#> admin = true
-#>
-#> [[user]]
-#> name = "Bob"
-#> admin = false
-
-identical(fromTOML(toTOML(config)), config)
-#> [1] TRUE
-```
-
-An object means for TOML what it means for `toJSON()`: a named list is a
-table, a data frame an array of tables, a matrix an array of arrays. TOML
-has no place for a plain value after a section, and the argument `layout`
-says what happens to a table that a plain value follows. With `"ordered"`,
-the default, the members of a list keep their order and such a table is
-written with dotted keys (`server.host = "localhost"`), so that the list
-is read back as it was. With `"sections"` every table is a section and the
-plain values of each table are written first. TOML has no
-missing value either: a missing cell of a data frame is left out of its row
-and read back as missing, and `NA` or `NULL` anywhere else is an error.
-Each of the 214 valid documents of the toml-test suite that `fromTOML()`
-reads is written and read back unchanged when it is read as a list
-(`simplifyVector = FALSE`). With the default arguments 213 are: in one, a
-list of single values is written like a vector and comes back as a vector.
-
-### YAML
-
-```r
-fromYAML("
-title: Example
-answer: yes
-expires: 30 days
-users:
-  - name: Ann
-    admin: true
-  - name: Bob
-    admin: false
-")
-#> $title
-#> [1] "Example"
-#>
-#> $answer
-#> [1] "yes"
-#>
-#> $expires
-#> [1] "30 days"
-#>
-#> $users
-#>   name admin
-#> 1  Ann  TRUE
-#> 2  Bob FALSE
-```
-
-`fromYAML()` takes text and `readYAML()` a file. The result is what
-`fromJSON()` returns for the same data, with the same arguments. Plain values
-follow YAML 1.2, so `yes`, `no`, `on` and `off` are strings and not logical
-values as in YAML 1.1, a key `y` stays `y`, and `1e3` is a number. Dates stay
-strings, because YAML 1.2 has no type for them. Anchors and aliases are
-resolved. Text that holds several documents is an error, and a key that a
-mapping gives more than once keeps its last value, as in `fromJSON()`, with a
-warning that names it.
-
-The reader is Glaze's, with changes that Glaze does not have: a value that
-starts like a number and goes on, such as `30 days` or `1,000`, is a string
-and not a syntax error (a pull request that Glaze has not merged yet); the
-content below an anchor that stands alone on its line is read as the value of
-that anchor; only the numbers of the YAML 1.2 core schema are numbers, so
-`1_000` and `0b11` are strings; a block scalar that ends the text without a
-line break gets none; and a flow sequence may hold single pairs, as in
-`[a: 1, b: 2]`. Of the 402 tests of the public
-[yaml-test-suite](https://github.com/yaml/yaml-test-suite) it rejects all 94
-invalid documents and reads 254 of the 256 valid documents that have a JSON
-form as expected; the 18 valid streams of several documents are the error
-described above. The other two end in a block scalar without a final line
-break: the suite expects one at its end, and glazelite, like the yaml package,
-adds none. Mappings and sequences can be nested 64 levels deep.
-
-```r
-config <- list(
-  title = "Example",
-  answer = "yes",
   server = list(host = "localhost", ports = c(8001L, 8002L)),
   users = data.frame(name = c("Ann", "Bob"), admin = c(TRUE, FALSE))
 )
 toYAML(config)
 #> title: Example
-#> answer: "yes"
 #> server:
 #>   host: localhost
 #>   ports: [8001, 8002]
@@ -482,30 +287,13 @@ toYAML(config)
 #>   - name: Bob
 #>     admin: false
 
-identical(fromYAML(toYAML(config)), config)
+identical(fromTOML(toTOML(config)), config)
 #> [1] TRUE
 ```
 
-`toYAML()` returns text and `writeYAML()` writes a file. An object means for
-YAML what it means for `toJSON()`: a named list is a mapping, a data frame a
-sequence of mappings, a matrix a sequence of sequences. The layout follows
-from the kind of each value: a mapping is a block, a vector is one line, and
-any other sequence is a block.
-
-A string is put in quotes wherever some YAML reader could take it for
-something else. That includes the words and forms that readers of YAML 1.1,
-such as the yaml package and PyYAML, turn into logical values, numbers and
-dates: `"yes"`, `"no"`, `"on"`, `"null"`, `"1e3"`, `"2026-12-14"`. A file
-written by `writeYAML()` therefore reads the same there as in `fromYAML()`.
-`Inf`, `-Inf` and `NaN` are written as `.inf`, `-.inf` and `.nan`, and `NA`
-and `NULL` as `null`, also in the rows of a data frame. A `Date` and a
-`POSIXct` are written as a date and a time in UTC without quotes, and come
-back from `fromYAML()` as strings.
-
-`fromYAML()` reads vectors, matrices, data frames and lists of them back as
-they were. What is not kept is what `toJSON()` and `fromJSON()` do not keep
-either, and the help page of `toYAML()` lists it. As in `toTOML()`,
-`auto_unbox` is `TRUE` by default.
+The vignette
+[TOML and YAML](https://ninohardt.github.io/glazelite/articles/toml-yaml.html)
+describes both, with the results of the public TOML and YAML test suites.
 
 ## Credits
 
