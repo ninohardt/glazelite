@@ -47,6 +47,10 @@
 #' @param txt YAML text: one string, or a character vector with one element
 #'   for each line. A file path is not read; use `readYAML()` for a file.
 #' @param path Path of a YAML file.
+#' @param nestedDataFrame In a data frame, whether a field that holds
+#'   mappings becomes a data frame column, as in jsonlite, or, if `FALSE`, a
+#'   list column of named lists. Has no effect unless `simplifyDataFrame` is
+#'   `TRUE`. See the section Simplification of [fromJSON()].
 #' @inheritParams fromJSON
 #' @return An R object: a named list for a mapping, a vector, a list or a
 #'   data frame for a sequence, a vector of length one for a single value,
@@ -191,8 +195,9 @@ readYAML <- function(path, simplifyVector = TRUE,
 #' @export
 toYAML <- function(x, auto_unbox = TRUE, digits = NA) {
   .require_backend()
-  structure(.Call(glazelite_to_yaml, x, .yaml_options(auto_unbox, digits)),
-            class = "glazelite_yaml")
+  opts <- .yaml_options(auto_unbox, digits)
+  text <- .writer_call(opts, .Call(glazelite_to_yaml, x, opts))
+  structure(text, class = "glazelite_yaml")
 }
 
 #' @rdname toYAML
@@ -228,6 +233,6 @@ print.glazelite_yaml <- function(x, ...) {
                           always_decimal = TRUE, UTC = TRUE, rownames = NULL)
   opts$yaml <- TRUE
   # The writer formats a date with a time itself, from seconds since 1970.
-  opts$time_format <- function(x) as.numeric(as.POSIXct(x))
+  opts$time_format <- .callback(function(x) as.numeric(as.POSIXct(x)), opts$conditions)
   opts
 }

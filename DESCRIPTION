@@ -1,7 +1,7 @@
 Package: glazelite
 Type: Package
 Title: Fast JSON, Plus TOML and YAML, with the 'Glaze' C++ Library
-Version: 0.3.0
+Version: 0.3.0.9000
 Authors@R: c(
     person("Nino", "Hardt", role = c("aut", "cre", "cph"),
            email = "me@ninohardt.com",
@@ -39,6 +39,7 @@ BugReports: https://github.com/ninohardt/glazelite/issues
 Encoding: UTF-8
 Language: en-US
 Depends: R (>= 4.3.0)
+Imports: methods
 Suggests: jsonlite
 SystemRequirements: a compiler for the 2023 C++ standard; without one
     the package installs but its readers and writers are not available

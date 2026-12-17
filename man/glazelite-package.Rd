@@ -20,6 +20,10 @@ incremental, so a document may be larger than a single R string.
 (NDJSON) in batches.
 \item \code{\link[=prettify]{prettify()}}, \code{\link[=minify]{minify()}} and \code{\link[=validate]{validate()}} reformat and check JSON text,
 and \code{\link[=unbox]{unbox()}} marks single values that are written as scalars.
+\item \code{\link[=serializeJSON]{serializeJSON()}} and \code{\link[=unserializeJSON]{unserializeJSON()}} store R objects with all
+their attributes as JSON, \code{\link[=base64_enc]{base64_enc()}} and its relatives encode binary
+data, and \code{\link[=as_gzjson_raw]{as_gzjson_raw()}} and its relatives compress JSON, all as in
+jsonlite.
 \item \code{\link[=fromTOML]{fromTOML()}}, \code{\link[=toTOML]{toTOML()}}, \code{\link[=fromYAML]{fromYAML()}} and \code{\link[=toYAML]{toYAML()}} read and write
 TOML and YAML text with the same rules, and \code{\link[=readTOML]{readTOML()}}, \code{\link[=writeTOML]{writeTOML()}},
 \code{\link[=readYAML]{readYAML()}} and \code{\link[=writeYAML]{writeYAML()}} work on files.

@@ -7,25 +7,40 @@
 toJSON(
   x,
   dataframe = c("rows", "columns", "values"),
+  matrix = c("rowmajor", "columnmajor"),
   Date = c("ISO8601", "epoch"),
   POSIXt = c("string", "ISO8601", "epoch", "mongo"),
   factor = c("string", "integer"),
+  complex = c("string", "list"),
+  raw = c("base64", "hex", "mongo", "int", "js"),
   null = c("list", "null"),
   na = c("null", "string"),
   auto_unbox = FALSE,
   digits = NA,
   pretty = FALSE,
-  always_decimal = FALSE,
-  UTC = FALSE,
-  rownames = NULL
+  force = FALSE,
+  ...
 )
 }
 \arguments{
 \item{x}{An atomic vector, array, list, or data frame. Array dimensions are
 written in their existing order, including dimensions of length one or
-zero. Data frames may contain matrix, list, and data-frame columns.}
+zero; the elements of a list matrix or array are written as values.
+As in jsonlite, dates, factors written as labels and date-times written
+as text are written as plain vectors even if they have dimensions. Data
+frames may contain matrix, array, list, and data-frame columns; a row of
+an array column is its slice. A time series (\code{ts}, \code{mts}) is written as its values or its matrix, as in
+jsonlite. A \code{bit64::integer64} vector is written as exact integers;
+\code{\link[=fromJSON]{fromJSON()}} reads integers beyond R's integer range as doubles, which
+hold them exactly only up to 2^53. Complex and raw vectors, functions,
+and \code{hms}, \code{blob}, \code{ITime} and other \code{vctrs} vectors are written as
+jsonlite writes them; see also \code{force}.}
 
 \item{dataframe}{Data frame layout: rows, columns, or values.}
+
+\item{matrix}{Write matrices and arrays row by row (\code{"rowmajor"}, the
+default) or column by column (\code{"columnmajor"}); this also applies to
+matrix columns of data frames written as columns.}
 
 \item{Date}{Encode \code{Date} objects as ISO 8601 strings such as
 \code{"2026-01-31"} (\code{"ISO8601"}, the default) or as the number of days since
@@ -39,10 +54,25 @@ objects such as \code{{"$date": 1767323045000}} (\code{"mongo"}).}
 \item{factor}{Encode factors as level labels (\code{"string"}, the default) or
 integer level indices (\code{"integer"}).}
 
+\item{complex}{Encode complex numbers as strings such as \code{"1+2i"}
+(\code{"string"}, the default) or as an object of real and imaginary parts
+(\code{"list"}). The strings have as many significant digits as \code{digits}, or
+15 for the default, \code{digits = NA} (with which jsonlite fails).}
+
+\item{raw}{Encode raw vectors as a base64 string (\code{"base64"}, the
+default), as hexadecimal strings (\code{"hex"}), as a MongoDB binary object
+(\code{"mongo"}), as integers (\code{"int"}), or as a JavaScript \code{Uint8Array}
+expression (\code{"js"}, which is not JSON). As in jsonlite, a raw column of
+a data frame written as rows or values is written as hexadecimal
+strings.}
+
 \item{null}{Encode \code{NULL} as an empty object, \code{{}} (\code{"list"}, the
 default), or as JSON \code{null} (\code{"null"}).}
 
-\item{na}{Encode missing and non-finite values as JSON null or as strings.}
+\item{na}{Encode missing values as JSON \code{null} (\code{"null"}) or as strings
+such as \code{"NA"} (\code{"string"}). When \code{na} is not given, missing and
+non-finite numbers are \code{null}, other missing values are as in jsonlite,
+and missing fields are left out of data frame rows.}
 
 \item{auto_unbox}{Whether length-one atomic vectors become scalars. Use
 \code{\link[=unbox]{unbox()}} to mark individual values instead.}
@@ -50,22 +80,43 @@ default), or as JSON \code{null} (\code{"null"}).}
 \item{digits}{\code{NA} (the default) writes every number as the shortest text
 that reads back to the same value. A number gives the maximum number of
 decimal digits, and a number wrapped in \code{\link[=I]{I()}} the number of significant
-digits; both round as jsonlite does.}
+digits (at most 17); both round as jsonlite does.}
 
 \item{pretty}{Whether to indent the output: \code{TRUE} for two spaces per
 level, or the number of spaces. Pretty file output ends with a newline.}
 
-\item{always_decimal}{Distinguish doubles from integers by retaining a decimal
-point or exponent in finite double output.}
+\item{force}{Write objects that jsonlite writes only with \code{force = TRUE}:
+an S4 object as the list of its slots, an environment as \code{{}}, and a
+vector of an unknown class as its data. Without it, these give an error.
+jsonlite writes an integer vector of an unknown class as \code{{}}, and
+glazelite writes its numbers.}
 
-\item{UTC}{Whether date-times are converted to UTC. With
-\code{POSIXt = "ISO8601"} the strings then end in \code{Z}.}
-
-\item{rownames}{Whether row names of data frames are written, as a \verb{_row}
-field. The default, \code{NULL}, writes character row names but not automatic
-ones. If a column is itself named \verb{_row}, the row names are written in
-its place, as in jsonlite, and a warning is given; rename the column or
-set \code{rownames = FALSE} to keep it.}
+\item{...}{Further options, as in jsonlite:
+\itemize{
+\item \code{always_decimal}: whether finite doubles keep a decimal point or
+exponent, which tells them from integers.
+\item \code{UTC}: whether date-times are converted to UTC. With
+\code{POSIXt = "ISO8601"} the strings then end in \code{Z}.
+\item \code{rownames}: whether row names of data frames are written, as a \verb{_row}
+field. The default, \code{NULL}, writes character row names unless they
+are all digits, and not automatic ones. If a column is itself named
+\verb{_row}, the row names are written in its place, as in jsonlite, and a
+warning is given; rename the column or set \code{rownames = FALSE} to keep
+it.
+\item \code{keep_vec_names}: whether a named atomic vector is written as an
+object of scalars. As in jsonlite, a message says so.
+\item \code{json_verbatim}: whether a string of class \code{json} is inserted as JSON
+text, unchecked, in place of a JSON string.
+\item \code{use_signif}: whether \code{digits} counts significant digits; the default
+is \code{TRUE} for a number wrapped in \code{\link[=I]{I()}}.
+\item \code{time_format}: a \code{\link[=strftime]{strftime()}} format for date-times written as
+strings, in place of the default for \code{POSIXt}.
+\item \code{fun}: write functions as their source lines (\code{"source"}, the
+default) or as a list (\code{"list"}).
+\item \code{hms}: write \code{hms} times as strings (\code{"string"}, the default) or as
+seconds (\code{"secs"}).
+\item \code{no_dots}: whether dots in keys are replaced by underscores.
+}}
 }
 \value{
 A length-one character vector of class
@@ -77,17 +128,29 @@ This function returns one R string, so it retains R's string-size limit.
 Use \code{\link[=write_json]{write_json()}} for large output.
 }
 \details{
-The arguments and the structure of the output follow
-\code{jsonlite::toJSON()}. Two defaults differ: numbers keep full precision
-unless \code{digits} is set, and missing numbers are written as \code{null} unless
-\code{na = "string"}.
+The arguments and the output follow \code{jsonlite::toJSON()}, also for the
+arguments that jsonlite takes from \code{...}. Two defaults differ: numbers
+keep full precision unless \code{digits} is set, and when \code{na} is not given,
+missing and non-finite numbers are written as \code{null} (jsonlite writes the
+strings \code{"NA"}, \code{"NaN"}, \code{"Inf"} and \code{"-Inf"}). With \code{na} given, the
+output is that of jsonlite with the same \code{na}. Names in \code{...} that are
+not listed here are ignored, as in jsonlite.
+
+Where names repeat in a list or data frame, the keys are made unique as
+jsonlite does, with \code{\link[=make.unique]{make.unique()}} (\code{"a"}, \code{"a.1"}); an element without
+a name is keyed by its position.
 }
 \examples{
 \dontshow{if (glazelite_available()) withAutoprint(\{ # examplesIf}
 toJSON(c(1.5, NA, 3))
+toJSON(c(1.5, NA, 3), na = "string")
 toJSON(list(id = 1L, tags = c("a", "b")), auto_unbox = TRUE)
 toJSON(matrix(1:6, nrow = 2))
+toJSON(matrix(1:6, nrow = 2), matrix = "columnmajor")
 toJSON(pi, digits = 3)
+toJSON(c(a = 1, b = 2), keep_vec_names = TRUE)
+toJSON(as.raw(c(1, 2, 255)))
+toJSON(1+2i, digits = 3)
 
 df <- data.frame(id = 1:2, group = factor(c("a", "b")),
                  day = as.Date(c("2026-01-31", NA)))

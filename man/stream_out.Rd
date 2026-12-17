@@ -4,17 +4,21 @@
 \alias{stream_out}
 \title{Stream batches as newline-delimited JSON}
 \usage{
-stream_out(x, con, pagesize = 500L, verbose = FALSE, ...)
+stream_out(x, con = stdout(), pagesize = 500, verbose = TRUE, prefix = "", ...)
 }
 \arguments{
 \item{x}{A data frame, list of records, or batch-producing function.}
 
-\item{con}{A file path or a connection, for example \code{gzfile("x.json.gz")}.}
+\item{con}{A file path or a connection, for example \code{gzfile("x.json.gz")};
+by default the console, as in jsonlite.}
 
 \item{pagesize}{Positive whole number of records written to a connection
 at a time, up to \code{.Machine$integer.max}.}
 
 \item{verbose}{Accepted for compatibility with jsonlite and ignored.}
+
+\item{prefix}{Text written before every record, such as the ASCII record
+separator of JSON text sequences (RFC 7464).}
 
 \item{...}{Options passed on to \code{\link[=toJSON]{toJSON()}}, such as \code{digits}, \code{factor} or
 \code{na}. \code{auto_unbox} defaults to \code{TRUE} here, and every record is written

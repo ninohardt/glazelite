@@ -1,3 +1,104 @@
+# glazelite (development version)
+
+This release closes the gaps that the reverse dependencies of jsonlite run
+into: the arguments and functions they use, and the cases where glazelite
+gave a different result. jsonlite 2.0.0 is the reference. Two defaults stay
+different and documented: `digits = NA` (all digits) instead of 4, and with
+`na` left out, missing and non-finite numbers are `null` instead of strings.
+
+## Changes that can break existing code
+
+* `toJSON()` has jsonlite's arguments in jsonlite's order: `x, dataframe,
+  matrix, Date, POSIXt, factor, complex, raw, null, na, auto_unbox, digits,
+  pretty, force, ...`. Calls that give arguments after `x` by position now
+  mean other arguments (the second is `matrix`). `always_decimal`, `UTC`,
+  `rownames` and jsonlite's other options are taken by name from `...`, and
+  names jsonlite does not know are ignored, as in jsonlite; 0.3.0 stopped
+  with "unused argument".
+* `fromJSON(txt, simplifyVector, simplifyDataFrame, simplifyMatrix, flatten,
+  ...)`: the fifth argument is now `flatten`; `nestedDataFrame` and
+  `bigint_as_char` are taken by name. When anything is simplified, an
+  unknown argument is an error, as in jsonlite.
+* `fromJSON()` tries its text as JSON before it tries it as a file name, so
+  `fromJSON("1")` is `1L` even where a file `1` exists. A string starting
+  with `http://` or `https://` that is not JSON is downloaded, as in
+  jsonlite.
+* `na = "null"` (given explicitly) writes `null` fields in the records of a
+  data frame, as jsonlite does; 0.3.0 left them out. Without `na`, missing
+  fields are still left out.
+* Repeated names in a list give unique keys (`a`, `a.1`) and unnamed
+  elements of a partly named list are keyed by their position, as in
+  jsonlite. 0.3.0 wrote the names as they were.
+* Character row names that are all digits are not written unless
+  `rownames = TRUE`, as in jsonlite.
+* A field `_row` in records becomes the row names of the data frame, so a
+  data frame with row names comes back unchanged from `toJSON()` and
+  `fromJSON()`. `fromTOML()` and `fromYAML()` keep it as a column.
+* `simplifyDataFrame = TRUE` gives data frames also when `simplifyVector =
+  FALSE`, as in jsonlite (also in `read_json()`, `parse_json()`,
+  `fromTOML()` and `fromYAML()`).
+* `digits = I(n)` and `use_signif = TRUE` give up to 17 significant digits
+  in JSON, as in jsonlite; 0.3.0 stopped at 15. TOML and YAML keep 15.
+* `stream_out()` writes to the console when `con` is left out, as in
+  jsonlite.
+
+## New
+
+* `fromJSON()` reads a character vector (joined with line breaks, as DT and
+  `system2()` output need), a connection, a URL, and gzip, bzip2 or xz
+  files; a UTF-8 byte-order mark at the start of a file or string gives
+  jsonlite's warning instead of an error. New `flatten` and
+  `bigint_as_char` arguments. `read_json()` reads URLs too.
+* Numbers beyond the range of a double read as `Inf`, `-Inf` or 0, as in
+  jsonlite; 0.3.0 rejected the document. `validate()`, `minify()` and
+  `prettify()` accept them too.
+* New `parse_json()`, `flatten()` and `rbind_pages()`, as in jsonlite.
+* `toJSON()` writes complex numbers (`complex = "string"` or `"list"`), raw
+  vectors (`raw = "base64"`, `"hex"`, `"mongo"`, `"int"` or `"js"`),
+  functions (`fun`), pairlists, `hms` (`hms`), `blob`, data.table's `ITime`,
+  vctrs vectors and, with `force = TRUE`, S4 objects, environments and
+  other classes, as jsonlite does. With `force = TRUE`, an integer vector of
+  another class is written as its numbers; jsonlite writes `{}` and loses
+  the data, as for `summary()` of a character vector from R 4.6 (jsonlite
+  issue 479). New options `matrix = "columnmajor"`,
+  `keep_vec_names`, `json_verbatim`, `time_format`, `use_signif` and
+  `no_dots`. `stream_out()` gains `prefix`.
+* `toJSON()` writes list matrices and arrays, and data frame columns of
+  more than two dimensions, as jsonlite does; 0.3.0 stopped with
+  "unsupported array type". Dates, factors written as labels and
+  date-times written as text are written flat even when they have
+  dimensions, as in jsonlite.
+* New `serializeJSON()` and `unserializeJSON()`, `base64_enc()`,
+  `base64_dec()`, `base64url_enc()`, `base64url_dec()`, `as_gzjson_raw()`,
+  `as_gzjson_b64()`, `parse_gzjson_raw()` and `parse_gzjson_b64()`, as in
+  jsonlite. `serializeJSON()` writes the same text as jsonlite, and each
+  package reads the other's. `serializeJSON()` and the base64 functions
+  also work where `glazelite_available()` is `FALSE`.
+
+## Other changes
+
+* `stream_out()` to a connection writes each page from its own rows, as
+  jsonlite does. 0.3.0 formatted the date-times of the whole data frame for
+  every page, so 50,000 rows with a date-time column took 43 seconds.
+
+* Warnings and messages from R code that the writers call (a
+  `time_format`, `format()` and `as.character()` methods) reach the
+  caller's handlers, so `suppressWarnings()` and `options(warn = 2)` work
+  for them, and their errors keep their message.
+* Names that are equal but in different encodings give unique keys
+  (`"café"`, `"café.1"`), as in jsonlite.
+* `always_decimal` does not apply to dates and date-times written as
+  numbers, as in jsonlite.
+* `toJSON()`, `write_json()`, `stream_out()`, `toTOML()` and `toYAML()`
+  write time series as jsonlite does: a `ts` as its values and an `mts` as
+  its matrix. Objects whose class names `matrix` or `array` explicitly are
+  written like any matrix or array. 0.3.0 stopped with "unsupported R
+  class".
+* The same functions write `bit64::integer64` vectors as exact integers,
+  also beyond 2^53, as jsonlite does. A missing value follows `na`, as for
+  other numbers; `digits` and `always_decimal` do not apply. Reading such
+  numbers still gives doubles.
+
 # glazelite 0.3.0
 
 ## Fixed

@@ -9,6 +9,7 @@
 #include <glaze/util/itoa_40kb.hpp>
 #include <glaze/util/zmij.hpp>
 
+#include <algorithm>
 #include <climits>
 #include <cmath>
 #include <cstdint>
@@ -16,6 +17,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <fstream>
+#include <functional>
 #include <limits>
 #include <memory>
 #include <stdexcept>
@@ -230,6 +232,15 @@ struct options {
   bool factor_integer = false;
   bool null_as_list = true;
   bool na_string = false;
+  // Whether `na` was given. As in jsonlite, a missing cell of a data frame
+  // is left out of its record unless `na` is given.
+  bool na_given = false;
+  bool columnmajor = false;    // matrix = "columnmajor"
+  bool force = false;
+  bool keep_vec_names = false;
+  bool json_verbatim = false;
+  bool no_dots = false;
+  bool raw_base64 = true;      // raw = "base64", written here; other modes by `convert`
   bool auto_unbox = false;
   int digits = NA_INTEGER;     // NA: shortest text that round-trips
   bool digits_signif = false;
@@ -237,6 +248,16 @@ struct options {
   bool always_decimal = false;
   int rownames = NA_LOGICAL;   // NA: write character row names only
   SEXP time_format = R_NilValue;
+  // R function(x, in_frame) that rewrites a value without a native form here
+  // (complex, raw other than base64, hms, blob, functions, S4, ...) as
+  // jsonlite writes it; see .converter() in R/json.R. R_NilValue for toTOML()
+  // and toYAML(), which reject such values.
+  SEXP convert = R_NilValue;
+  // R function(names) giving the keys of an object as jsonlite writes them:
+  // unnamed elements keyed by position, no_dots, and make.unique(). Called
+  // only where that changes something. R_NilValue for toTOML() and toYAML().
+  SEXP keys = R_NilValue;
+  std::string prefix;          // written before every record by stream_out()
   // For toTOML(): the text is not JSON but what glaze_toml_write.cpp reads.
   // A value that JSON cannot carry is written as '@' and the TOML literal:
   // a date, a date with a time (time_format then returns seconds since
@@ -276,12 +297,44 @@ struct options {
       throw std::runtime_error("invalid JSON option: time_format");
     toml = flag_option(x, "toml");
     yaml = flag_option(x, "yaml");
+    na_given = flag_option(x, "na_given");
+    columnmajor = string_option(x, "matrix") == "columnmajor";
+    force = flag_option(x, "force");
+    keep_vec_names = flag_option(x, "keep_vec_names");
+    json_verbatim = flag_option(x, "json_verbatim");
+    no_dots = flag_option(x, "no_dots");
+    raw_base64 = string_option(x, "raw") == "base64";
+    convert = list_element(x, "convert");
+    keys = list_element(x, "keys");
+    if ((convert != R_NilValue && !Rf_isFunction(convert)) ||
+        (keys != R_NilValue && !Rf_isFunction(keys)))
+      throw std::runtime_error("invalid JSON option: convert");
+    SEXP pre = list_element(x, "prefix");
+    if (TYPEOF(pre) != STRSXP || XLENGTH(pre) != 1 || STRING_ELT(pre, 0) == NA_STRING)
+      throw std::runtime_error("invalid JSON option: prefix");
+    if (Rf_getCharCE(STRING_ELT(pre, 0)) == CE_BYTES)
+      throw std::runtime_error("strings with \"bytes\" encoding cannot be written");
+    prefix =Rf_translateCharUTF8(STRING_ELT(pre, 0));
+    // toTOML() and toYAML() keep what they wrote before these options
+    // existed: new types stay errors there, and keys stay as they are.
+    if (literals()) {
+      na_given = columnmajor = force = keep_vec_names = json_verbatim = no_dots = false;
+      convert = keys = R_NilValue;
+      prefix.clear();
+    }
   }
 };
 
 // How the elements of one atomic vector are written.
 // `stamp` is a date with a time for toTOML() and toYAML(), as seconds since 1970.
-enum class kind { lgl, integer, real, str, factor, date, mongo, stamp };
+// `int64` is a bit64::integer64 vector: a double vector whose bits are 64-bit
+// integers, with the smallest one as NA.
+// `verbatim` is JSON text of class "json" written as it is (json_verbatim).
+// `epoch` is a date or date-time written as a number with always_decimal = TRUE,
+// which jsonlite does not apply to them: a double written without the point.
+enum class kind { lgl, integer, real, str, factor, date, mongo, stamp, int64, verbatim, epoch };
+
+constexpr int64_t kNaInteger64 = std::numeric_limits<int64_t>::min();
 
 struct vec {
   SEXP x = R_NilValue;       // the vector that is indexed, possibly converted
@@ -418,6 +471,14 @@ struct column {
   SEXP x = R_NilValue;
   bool is_list = false;
   bool is_matrix = false;
+  // A list matrix, or an array of more than two dimensions: each row is the
+  // slice of its first dimension, with the nesting levels in `lens` and the
+  // distances between their elements in `steps`.
+  bool is_array = false;
+  std::vector<R_xlen_t> lens, steps;
+  // A column that R converts (see options::convert), with
+  // dataframe = "columns": written by value() as jsonlite writes it there.
+  bool foreign = false;
   R_xlen_t nrow = 0, ncol = 0;           // of a matrix column
   vec v;                                 // atomic and matrix columns
   std::unique_ptr<frame_info> nested;    // data-frame columns
@@ -578,7 +639,7 @@ class writer {
         }
         case REALSXP: {
           const R_xlen_t n = XLENGTH(x);
-          if (n == 1 && !force_array && opt_.auto_unbox) {
+          if (n == 1 && !force_array && auto_unbox()) {
             write_real_val(REAL_ELT(x, 0));
           } else {
             vec v; v.x = x; v.k = kind::real; v.bind_pointers();
@@ -588,7 +649,7 @@ class writer {
         }
         case INTSXP: {
           const R_xlen_t n = XLENGTH(x);
-          if (n == 1 && !force_array && opt_.auto_unbox) {
+          if (n == 1 && !force_array && auto_unbox()) {
             write_int_val(INTEGER_ELT(x, 0));
           } else {
             vec v; v.x = x; v.k = kind::integer; v.bind_pointers();
@@ -598,7 +659,7 @@ class writer {
         }
         case LGLSXP: {
           const R_xlen_t n = XLENGTH(x);
-          if (n == 1 && !force_array && opt_.auto_unbox) {
+          if (n == 1 && !force_array && auto_unbox()) {
             write_lgl_val(LOGICAL_ELT(x, 0));
           } else {
             vec v; v.x = x; v.k = kind::lgl; v.bind_pointers();
@@ -608,7 +669,7 @@ class writer {
         }
         case STRSXP: {
           const R_xlen_t n = XLENGTH(x);
-          if (n == 1 && !force_array && opt_.auto_unbox) {
+          if (n == 1 && !force_array && auto_unbox()) {
             string(STRING_ELT(x, 0));
           } else {
             vec v; v.x = x; v.k = kind::str; v.bind_pointers();
@@ -617,13 +678,15 @@ class writer {
           return;
         }
         default:
-          throw std::runtime_error("unsupported R type");
+          foreign(x, depth, force_array);
+          return;
       }
     }
 #endif
     if (!Rf_isObject(x)) {
       SEXP dim = Rf_getAttrib(x, R_DimSymbol);
       if (dim != R_NilValue) { array(x, dim, depth); return; }
+      if (opt_.keep_vec_names && boxed_ == 0 && keep_names(x, depth)) [[unlikely]] return;
       switch (TYPEOF(x)) {
         case VECSXP: {
           SEXP names = Rf_getAttrib(x, R_NamesSymbol);
@@ -645,7 +708,7 @@ class writer {
         }
         case REALSXP: {
           const R_xlen_t n = XLENGTH(x);
-          if (n == 1 && !force_array && opt_.auto_unbox) {
+          if (n == 1 && !force_array && auto_unbox()) {
             write_real_val(REAL_ELT(x, 0));
           } else {
             vec v; v.x = x; v.k = kind::real; v.bind_pointers();
@@ -655,7 +718,7 @@ class writer {
         }
         case INTSXP: {
           const R_xlen_t n = XLENGTH(x);
-          if (n == 1 && !force_array && opt_.auto_unbox) {
+          if (n == 1 && !force_array && auto_unbox()) {
             write_int_val(INTEGER_ELT(x, 0));
           } else {
             vec v; v.x = x; v.k = kind::integer; v.bind_pointers();
@@ -665,7 +728,7 @@ class writer {
         }
         case LGLSXP: {
           const R_xlen_t n = XLENGTH(x);
-          if (n == 1 && !force_array && opt_.auto_unbox) {
+          if (n == 1 && !force_array && auto_unbox()) {
             write_lgl_val(LOGICAL_ELT(x, 0));
           } else {
             vec v; v.x = x; v.k = kind::lgl; v.bind_pointers();
@@ -675,7 +738,7 @@ class writer {
         }
         case STRSXP: {
           const R_xlen_t n = XLENGTH(x);
-          if (n == 1 && !force_array && opt_.auto_unbox) {
+          if (n == 1 && !force_array && auto_unbox()) {
             string(STRING_ELT(x, 0));
           } else {
             vec v; v.x = x; v.k = kind::str; v.bind_pointers();
@@ -684,14 +747,20 @@ class writer {
           return;
         }
         default:
-          throw std::runtime_error("unsupported R type");
+          foreign(x, depth, force_array);
+          return;
       }
     }
 
     if (Rf_inherits(x, "data.frame")) {
-      if (Rf_inherits(x, "scalar")) {
+      // jsonlite writes unbox() of a data frame in the "columns" layout like
+      // any data frame there, so prepare_frame() never sees it outside
+      // records (where columns that need converting are not prepared for
+      // frame_row()).
+      if (Rf_inherits(x, "scalar") && opt_.dataframe != options::layout::columns) {
         // unbox() of a data frame with one row: the row itself.
         protect_guard guard;
+        const frame_scope scope(*this);
         const frame_info f = prepare_frame(x, guard, depth);
         if (f.rows != 1) throw std::runtime_error("only data frames with one row can be unboxed");
         frame_row(f, 0, depth);
@@ -700,8 +769,15 @@ class writer {
       }
       return;
     }
+    // Objects that jsonlite writes through methods for their class: S4
+    // objects and blobs (a list of raw vectors).
+    if (opt_.convert != R_NilValue &&
+        (Rf_isS4(x) || (TYPEOF(x) == VECSXP && Rf_inherits(x, "blob")))) {
+      foreign(x, depth, force_array);
+      return;
+    }
     SEXP dim = Rf_getAttrib(x, R_DimSymbol);
-    if (dim != R_NilValue) { array(x, dim, depth); return; }
+    if (dim != R_NilValue && !flat_despite_dim(x)) { array(x, dim, depth); return; }
     if (TYPEOF(x) == VECSXP && !Rf_inherits(x, "POSIXlt")) {
       SEXP names = Rf_getAttrib(x, R_NamesSymbol);
       if (names != R_NilValue) {
@@ -721,9 +797,25 @@ class writer {
       return;
     }
     protect_guard guard;
-    const vec v = classify(x, guard);
+    bool convert = false;
+    const vec v = classify(x, guard, &convert);
+    if (convert) {
+      foreign(x, depth, force_array);
+      return;
+    }
+    // jsonlite does not keep the names of a factor written as integers, of a
+    // time series, or of JSON text.
+    if (opt_.keep_vec_names && frame_level_ == 0 && boxed_ == 0 && v.k != kind::verbatim &&
+        TYPEOF(x) != VECSXP && !(v.k == kind::factor && opt_.factor_integer) &&
+        !Rf_inherits(x, "ts") && !Rf_inherits(x, "mts") && !Rf_inherits(x, "json")) [[unlikely]] {
+      SEXP names = Rf_getAttrib(x, R_NamesSymbol);
+      if (names != R_NilValue) {
+        named_vector(v, names, depth);
+        return;
+      }
+    }
     const R_xlen_t n = XLENGTH(v.x);
-    if (n == 1 && !force_array && (v.unbox || (opt_.auto_unbox && !v.asis))) {
+    if (n == 1 && !force_array && (v.unbox || (auto_unbox() && !v.asis))) {
       scalar(v, 0);
       return;
     }
@@ -734,17 +826,20 @@ class writer {
   void stream_batch(SEXP x, R_xlen_t from, R_xlen_t to) {
     if (Rf_inherits(x, "data.frame")) {
       protect_guard guard;
+      const frame_scope scope(*this);
       const frame_info f = prepare_frame(x, guard, 0);
       if (to < 0 || to > f.rows) to = f.rows;
       const R_xlen_t start = from < 0 ? 0 : from;
       if (can_use_fast_frame(f)) {
         for (R_xlen_t i = start; i < to; ++i) {
+          out_.literal(opt_.prefix);
           frame_row_fast(f, i);
           out_.put('\n');
           interrupt(i);
         }
       } else {
         for (R_xlen_t i = start; i < to; ++i) {
+          out_.literal(opt_.prefix);
           frame_row(f, i, 0);
           out_.put('\n');
           interrupt(i);
@@ -756,17 +851,406 @@ class writer {
       throw std::runtime_error("stream batch must be a data frame or unnamed list of records");
     if (to < 0 || to > XLENGTH(x)) to = XLENGTH(x);
     for (R_xlen_t i = from < 0 ? 0 : from; i < to; ++i) {
+      out_.literal(opt_.prefix);
       value(VECTOR_ELT(x, i));
       out_.put('\n');
       interrupt(i);
     }
   }
 
+  // Whether a named vector was written as an object (keep_vec_names). The
+  // entry points then give jsonlite's message, once the writer is gone.
+  bool vec_names_kept() const noexcept { return vec_names_kept_; }
+
  private:
   output& out_;
   const options& opt_;
   mutable bool row_column_replaced_ = false;  // set by prepare_frame()
   R_xlen_t array_steps_ = 0;
+  // Data frames being written. jsonlite does not apply keep_vec_names to
+  // anything inside a data frame.
+  int frame_level_ = 0;
+  int convert_level_ = 0;  // conversions in progress, see foreign()
+  bool vec_names_kept_ = false;
+  // Elements of list matrices and arrays being written. jsonlite does not
+  // pass auto_unbox or keep_vec_names on to them, at any depth.
+  int boxed_ = 0;
+
+  // See mixed_encodings(). They are only compared, never read. A CHARSXP
+  // that is freed could be followed at its address by another one only made
+  // by R code, so every call into R forgets them (forget_names()).
+  mutable std::vector<SEXP> ascii_names_[2];
+  mutable int ascii_last_ = 0;
+  void forget_names() const noexcept {
+    ascii_names_[0].clear();
+    ascii_names_[1].clear();
+  }
+
+  struct boxed_scope {
+    explicit boxed_scope(writer& w) : w_(w) { ++w_.boxed_; }
+    ~boxed_scope() { --w_.boxed_; }
+    boxed_scope(const boxed_scope&) = delete;
+    boxed_scope& operator=(const boxed_scope&) = delete;
+    writer& w_;
+  };
+
+  GLZ_ALWAYS_INLINE bool auto_unbox() const noexcept { return opt_.auto_unbox && boxed_ == 0; }
+
+  // Whether jsonlite writes `x`, which has dimensions, as a plain vector, as
+  // its methods for dates, date-times written as text, and factors written
+  // as labels do. toTOML() and toYAML() keep their nested arrays.
+  [[gnu::cold, gnu::noinline]] bool flat_despite_dim(SEXP x) const {
+    if (opt_.literals()) return false;
+    if (Rf_inherits(x, "factor")) return !opt_.factor_integer;
+    if (Rf_inherits(x, "Date")) return !opt_.date_epoch;
+    if (Rf_inherits(x, "POSIXt"))
+      return opt_.posixt == options::posix::string || opt_.posixt == options::posix::iso8601;
+    return false;
+  }
+
+  struct frame_scope {
+    explicit frame_scope(writer& w) : w_(w) { ++w_.frame_level_; }
+    ~frame_scope() { --w_.frame_level_; }
+    frame_scope(const frame_scope&) = delete;
+    frame_scope& operator=(const frame_scope&) = delete;
+    writer& w_;
+  };
+
+  // Writes a value that has no native form here, as jsonlite writes it: a
+  // raw vector as base64 directly, everything else after options::convert
+  // has rewritten it in R. toTOML() and toYAML() reject such values.
+  [[gnu::cold, gnu::noinline]] void foreign(SEXP x, unsigned depth, bool force_array) {
+    if (opt_.convert == R_NilValue) throw std::runtime_error("unsupported R type");
+    if (TYPEOF(x) == RAWSXP && opt_.raw_base64 && Rf_getAttrib(x, R_DimSymbol) == R_NilValue) {
+      bool asis = false, unbox = false, plain = true;
+      SEXP cls = Rf_getAttrib(x, R_ClassSymbol);
+      if (TYPEOF(cls) == STRSXP) {
+        for (R_xlen_t i = 0, n = XLENGTH(cls); i < n; ++i) {
+          const char* name = CHAR(STRING_ELT(cls, i));
+          if (!std::strcmp(name, "AsIs")) asis = true;
+          else if (!std::strcmp(name, "scalar")) unbox = true;
+          else if (std::strcmp(name, "raw")) plain = false;  // unbox() adds class(x)
+        }
+      }
+      if (plain && !Rf_isS4(x)) {
+        // jsonlite writes base64_enc(x), a string, which auto_unbox unboxes;
+        // I() keeps it in an array only when x has one element.
+        const bool scalar = !force_array &&
+            (unbox || (auto_unbox() && !(asis && XLENGTH(x) == 1)));
+        if (!scalar) out_.put('[');
+        base64(RAW(x), static_cast<size_t>(XLENGTH(x)));
+        if (!scalar) out_.put(']');
+        return;
+      }
+    }
+    if (x == R_MissingArg) {
+      // The empty symbol, as in as.list() of a function. It cannot be passed
+      // to R as an argument; jsonlite has no method for its class "name".
+      if (!opt_.force) throw std::runtime_error("No method asJSON S3 class: name");
+      out_.literal("{}");
+      return;
+    }
+    protect_guard guard;
+    SEXP y = convert(x, false, guard);
+    if (Rf_inherits(y, "glazelite_verbatim")) {
+      verbatim_text(y);
+      return;
+    }
+    // The value takes the place of x, at the same depth. A conversion that
+    // needs another conversion is counted, so that none can recur forever.
+    if (++convert_level_ > 100) throw std::runtime_error("JSON conversion is nested too deeply");
+    value(y, depth, force_array);
+    --convert_level_;
+  }
+
+  // Calls options::convert. The result is protected by `guard`.
+  [[gnu::noinline]] SEXP convert(SEXP x, bool in_frame, protect_guard& guard) const {
+    SEXP flag = guard.add(Rf_ScalarLogical(in_frame ? 1 : 0));
+    // A call or a symbol in a call would be evaluated: quote it.
+    SEXP arg = x;
+    if (TYPEOF(x) == LANGSXP || TYPEOF(x) == SYMSXP)
+      arg = guard.add(Rf_lang2(Rf_install("quote"), x));
+    SEXP call = guard.add(Rf_lang3(opt_.convert, arg, flag));
+    int failed = 0;
+    SEXP res = R_tryEvalSilent(call, R_GlobalEnv, &failed);
+    forget_names();
+    if (failed || res == nullptr) throw std::runtime_error("could not convert a value to JSON");
+    guard.add(res);
+    if (Rf_inherits(res, "glazelite_convert_error")) callback_error(res, "could not convert a value to JSON");
+    return res;
+  }
+
+  // Throws the error that an R function called by the writer returned as a
+  // value of class "glazelite_convert_error" (see .callback() in R/json.R).
+  [[noreturn, gnu::cold]] static void callback_error(SEXP res, const char* fallback) {
+    // Rf_translateChar() raises an R error for "bytes" strings.
+    if (TYPEOF(res) != STRSXP || XLENGTH(res) != 1 || STRING_ELT(res, 0) == NA_STRING ||
+        Rf_getCharCE(STRING_ELT(res, 0)) == CE_BYTES)
+      throw std::runtime_error(fallback);
+    throw std::runtime_error(Rf_translateChar(STRING_ELT(res, 0)));
+  }
+
+  // JSON text produced in R (class "glazelite_verbatim"), written as it is.
+  void verbatim_text(SEXP y) {
+    if (TYPEOF(y) != STRSXP || XLENGTH(y) != 1)
+      throw std::runtime_error("could not convert a value to JSON");
+    verbatim(STRING_ELT(y, 0));
+  }
+
+  void verbatim(SEXP s) {
+    if (s == NA_STRING) { missing("NA"); return; }
+    if (Rf_getCharCE(s) == CE_BYTES) throw std::runtime_error(kBytesError);
+    const char* raw = CHAR(s);
+    const char* data = Rf_translateCharUTF8(s);
+    out_.append(data, data == raw ? static_cast<size_t>(Rf_length(s)) : std::strlen(data));
+  }
+
+  // Base64 as jsonlite's base64_enc() writes it, as one JSON string:
+  // standard alphabet and padding, with a line break after every 72
+  // characters (written as \n).
+  void base64(const Rbyte* data, size_t n) {
+    static constexpr char table[] =
+        "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    out_.put('"');
+    constexpr size_t kLine = 54;           // bytes per line of 72 characters
+    constexpr size_t kBlock = kLine * 256;  // about 19 KiB of text per step
+    for (size_t pos = 0; pos < n; pos += kBlock) {
+      const size_t cnt = n - pos < kBlock ? n - pos : kBlock;
+      out_.ensure((cnt + 2) / 3 * 4 + (cnt / kLine + 1) * 2);
+      char* p = out_.cur();
+      const Rbyte* s = data + pos;
+      size_t i = 0;
+      for (; i + 3 <= cnt; i += 3) {
+        const uint32_t v = (uint32_t{s[i]} << 16) | (uint32_t{s[i + 1]} << 8) | s[i + 2];
+        p[0] = table[v >> 18];
+        p[1] = table[(v >> 12) & 63];
+        p[2] = table[(v >> 6) & 63];
+        p[3] = table[v & 63];
+        p += 4;
+        if ((i + 3) % kLine == 0) {  // blocks start at multiples of kLine
+          p[0] = '\\';
+          p[1] = 'n';
+          p += 2;
+        }
+      }
+      if (i < cnt) {
+        const uint32_t v = (uint32_t{s[i]} << 16) | (i + 1 < cnt ? uint32_t{s[i + 1]} << 8 : 0u);
+        p[0] = table[v >> 18];
+        p[1] = table[(v >> 12) & 63];
+        p[2] = i + 1 < cnt ? table[(v >> 6) & 63] : '=';
+        p[3] = '=';
+        p += 4;
+      }
+      out_.set_cur(p);
+      if ((pos / kBlock & 63) == 63) glazelite::check_interrupt();
+    }
+    out_.put('"');
+  }
+
+  // keep_vec_names for an unclassed atomic vector with names.
+  [[gnu::cold, gnu::noinline]] bool keep_names(SEXP x, unsigned depth) {
+    if (frame_level_ != 0) return false;
+    kind k;
+    switch (TYPEOF(x)) {
+      case LGLSXP: k = kind::lgl; break;
+      case INTSXP: k = kind::integer; break;
+      case REALSXP: k = kind::real; break;
+      case STRSXP: k = kind::str; break;
+      default: return false;
+    }
+    SEXP names = Rf_getAttrib(x, R_NamesSymbol);
+    if (names == R_NilValue) return false;
+    vec v; v.x = x; v.k = k; v.bind_pointers();
+    named_vector(v, names, depth);
+    return true;
+  }
+
+  // A named vector as an object of scalars, as jsonlite writes it with
+  // keep_vec_names = TRUE (as.list(x) with auto_unbox). jsonlite does not
+  // pass the indentation on, so the object is compact also with pretty.
+  [[gnu::cold, gnu::noinline]] void named_vector(const vec& v, SEXP names, unsigned) {
+    const R_xlen_t n = XLENGTH(v.x);
+    if (TYPEOF(names) != STRSXP || XLENGTH(names) != n) throw std::runtime_error("invalid names");
+    vec_names_kept_ = true;
+    protect_guard guard;
+    names = object_keys(names, guard, false);
+    out_.put('{');
+    for (R_xlen_t i = 0; i < n; ++i) {
+      if (i) out_.put(',');
+      key(STRING_ELT(names, i), i);
+      out_.put(':');
+      scalar(v, i);
+      interrupt(i);
+    }
+    out_.put('}');
+  }
+
+  // The key of element i of an object.
+  GLZ_ALWAYS_INLINE void key(SEXP name, R_xlen_t i) {
+    // A CHARSXP holds no NUL byte, so it is empty when its first byte is one.
+    if (name != NA_STRING && CHAR(name)[0] != '\0') [[likely]] {
+      string(name);
+      return;
+    }
+    key_unnamed(name, i);
+  }
+
+  // The key of an element whose name is NA or empty.
+  [[gnu::noinline]] void key_unnamed(SEXP name, R_xlen_t i) {
+    if (opt_.literals() && name != NA_STRING) {
+      // TOML and YAML have the empty key, and their readers return it as
+      // this name.
+      out_.literal("\"\"");
+    } else {
+      // As in jsonlite, an element without a name is keyed by its position.
+      out_.ensure(24);
+      char* p = out_.cur();
+      *p++ = '"';
+      p = glz::to_chars_40kb(p, static_cast<int64_t>(i + 1));
+      *p++ = '"';
+      out_.set_cur(p);
+    }
+  }
+
+  // The keys of an object or the columns of a data frame as jsonlite writes
+  // them (its cleannames()): with no_dots, and with duplicates made unique by
+  // make.unique(), counting an unnamed element as named by its position.
+  // Nearly always these are `names` as they are, which is checked here;
+  // otherwise options::keys computes them in R. In data frames (`frame`),
+  // unnamed columns also go to R, since the column keys are encoded there.
+  SEXP object_keys(SEXP names, protect_guard& guard, bool frame) const {
+    if (opt_.keys == R_NilValue || TYPEOF(names) != STRSXP) return names;
+    // One key cannot clash: an unnamed one is keyed "1".
+    if (!frame && !opt_.no_dots && XLENGTH(names) <= 1) [[likely]] return names;
+    if (!opt_.no_dots && !keys_clash(names, frame)) [[likely]] return names;
+    return cleaned_keys(names, guard);
+  }
+
+  [[gnu::cold, gnu::noinline]] SEXP cleaned_keys(SEXP names, protect_guard& guard) const {
+    SEXP call = guard.add(Rf_lang2(opt_.keys, names));
+    int failed = 0;
+    SEXP res = R_tryEvalSilent(call, R_GlobalEnv, &failed);
+    forget_names();
+    if (failed || res == nullptr) throw std::runtime_error("could not make the keys of an object");
+    guard.add(res);
+    if (Rf_inherits(res, "glazelite_convert_error"))
+      callback_error(res, "could not make the keys of an object");
+    if (TYPEOF(res) != STRSXP || XLENGTH(res) != XLENGTH(names))
+      throw std::runtime_error("could not make the keys of an object");
+    return res;
+  }
+
+  // Whether make.unique() of jsonlite's keys would change one. The global
+  // CHARSXP cache makes equal strings the same object, and every empty
+  // string R_BlankString (tests/parity-writer.R checks empty names made in
+  // several ways).
+  bool keys_clash(SEXP names, bool frame) const {
+    const R_xlen_t n = XLENGTH(names);
+#if defined(R_VERSION) && R_VERSION >= R_Version(4, 5, 0)
+    const SEXP* p = STRING_PTR_RO(names);
+    auto at = [p](R_xlen_t i) { return p[i]; };
+#else
+    auto at = [names](R_xlen_t i) { return STRING_ELT(names, i); };
+#endif
+    auto unnamed_at = [&](R_xlen_t i) {
+      const SEXP s = at(i);
+      return s == NA_STRING || LENGTH(s) == 0;
+    };
+    bool unnamed = false;
+    if (n <= 16) {
+      // One pass: a repeated name, or an element without a name.
+      for (R_xlen_t i = 0; i < n; ++i) {
+        const SEXP s = at(i);
+        if (s == NA_STRING || s == R_BlankString) {
+          unnamed = true;
+          continue;
+        }
+        for (R_xlen_t j = 0; j < i; ++j)
+          if (at(j) == s) return true;
+      }
+    } else {
+      // A hash table of the CHARSXP addresses, filled at most half, with
+      // linear probing: one pass, where sorting took a millisecond for 20000
+      // keys.
+      int bits = 5;
+      while ((R_xlen_t{1} << bits) < 2 * n) ++bits;
+      const size_t mask = (size_t{1} << bits) - 1;
+      std::vector<SEXP> table(mask + 1, nullptr);
+      for (R_xlen_t i = 0; i < n; ++i) {
+        const SEXP s = at(i);
+        if (unnamed_at(i)) {
+          unnamed = true;
+          continue;
+        }
+        size_t h = static_cast<size_t>(
+            (static_cast<uint64_t>(reinterpret_cast<uintptr_t>(s)) * 0x9E3779B97F4A7C15ull) >>
+            (64 - bits));
+        while (table[h] != nullptr) {
+          if (table[h] == s) return true;
+          h = (h + 1) & mask;
+        }
+        table[h] = s;
+      }
+    }
+    if (mixed_encodings(names, n, at)) [[unlikely]] return true;
+    if (!unnamed) return false;
+    if (frame) return true;
+    // A position as key may equal a name such as "2".
+    for (R_xlen_t i = 0; i < n; ++i) {
+      if (unnamed_at(i)) continue;
+      const char c = CHAR(at(i))[0];
+      if (c >= '0' && c <= '9') return true;
+    }
+    return false;
+  }
+
+  // Whether the names hold text other than ASCII in more than one encoding.
+  // Equal text in different encodings, such as "caf\xe9" in latin1 and in
+  // UTF-8, is held in different CHARSXPs, which keys_clash() does not compare;
+  // R then works out the keys, in UTF-8. ASCII text is never marked, so
+  // names that are all ASCII are only checked; the last two such sets of
+  // names are remembered (ascii_names_), so that the keys of records, also
+  // of records holding an object, cost a comparison.
+  template <class At>
+  bool mixed_encodings(SEXP names, R_xlen_t n, At at) const {
+    for (int k = 0; k < 2; ++k) {
+      const std::vector<SEXP>& seen = ascii_names_[k];
+      if (static_cast<size_t>(n) != seen.size()) continue;
+      R_xlen_t i = 0;
+      while (i < n && at(i) == seen[static_cast<size_t>(i)]) ++i;
+      if (i == n) {
+        ascii_last_ = k;
+        return false;
+      }
+    }
+    // R marks each CHARSXP as ASCII when it is made, so no bytes are read.
+    bool ascii = true;
+    for (R_xlen_t i = 0; i < n && ascii; ++i) ascii = Rf_charIsASCII(at(i));
+    if (ascii) {
+      // Replace the set that was not used last.
+      ascii_last_ = 1 - ascii_last_;
+      std::vector<SEXP>& seen = ascii_names_[ascii_last_];
+      seen.resize(static_cast<size_t>(n));
+      for (R_xlen_t i = 0; i < n; ++i) seen[static_cast<size_t>(i)] = at(i);
+      return false;
+    }
+    bool utf8 = false, latin1 = false;
+    for (R_xlen_t i = 0; i < n; ++i) {
+      const cetype_t ce = Rf_getCharCE(STRING_ELT(names, i));
+      if (ce == CE_UTF8) utf8 = true;
+      else if (ce == CE_LATIN1) latin1 = true;
+    }
+    if (!utf8 && !latin1) return false;
+    if (utf8 && latin1) return true;
+    // Text that is not marked, in the native encoding, next to marked text.
+    for (R_xlen_t i = 0; i < n; ++i) {
+      SEXP s = STRING_ELT(names, i);
+      if (s == NA_STRING || Rf_getCharCE(s) != CE_NATIVE) continue;
+      for (const char* p = CHAR(s); *p; ++p)
+        if (static_cast<unsigned char>(*p) >= 0x80) return true;
+    }
+    return false;
+  }
 
   bool pretty() const noexcept { return opt_.indent >= 0; }
 
@@ -820,10 +1304,16 @@ class writer {
 
   // Determines how an atomic vector is written. Date-times are converted by
   // R's own formatting code; the result is protected by `guard`.
-  vec classify(SEXP x, protect_guard& guard) const {
+  // With `convert` given and options::convert set, a vector that has to be
+  // rewritten in R (see foreign()) sets *convert instead of raising an error.
+  // As in jsonlite, where the first class with a method decides, classes
+  // without a meaning here are passed over when another class has one.
+  vec classify(SEXP x, protect_guard& guard, bool* convert = nullptr) const {
     vec v;
     v.x = x;
-    bool factor = false, date = false, datetime = false;
+    const bool may_convert = convert != nullptr && opt_.convert != R_NilValue;
+    bool factor = false, date = false, datetime = false, int64 = false, json = false;
+    bool known = false, unknown = false;
     if (Rf_isObject(x)) {
       SEXP cls = Rf_getAttrib(x, R_ClassSymbol);
       if (TYPEOF(cls) == STRSXP) {
@@ -831,33 +1321,56 @@ class writer {
           const char* name = CHAR(STRING_ELT(cls, i));
           if (!std::strcmp(name, "AsIs")) v.asis = true;
           else if (!std::strcmp(name, "scalar")) v.unbox = true;
-          else if (!std::strcmp(name, "factor") || !std::strcmp(name, "ordered")) factor = true;
-          else if (!std::strcmp(name, "Date")) date = true;
+          else if (!std::strcmp(name, "factor") || !std::strcmp(name, "ordered")) factor = known = true;
+          else if (!std::strcmp(name, "Date")) date = known = true;
           else if (!std::strcmp(name, "POSIXct") || !std::strcmp(name, "POSIXlt") ||
-                   !std::strcmp(name, "POSIXt")) datetime = true;
-          else if (std::strcmp(name, "numeric") && std::strcmp(name, "integer") &&
-                   std::strcmp(name, "character") && std::strcmp(name, "logical") &&
-                   std::strcmp(name, "json") && std::strcmp(name, "glazelite_json") &&
-                   std::strcmp(name, "glazelite_toml") &&
-                   std::strcmp(name, "glazelite_yaml") &&
-                   std::strcmp(name, "noquote"))
-            throw std::runtime_error(std::string("unsupported R class: ") + name);
+                   !std::strcmp(name, "POSIXt")) datetime = known = true;
+          else if (!std::strcmp(name, "integer64")) int64 = known = true;
+          else if (!std::strcmp(name, "json")) json = known = true;
+          // Classes that change nothing in the output: as in jsonlite, a time
+          // series is written as its values (and an "mts" as its matrix), and
+          // "matrix" and "array" only name what the dimensions already say.
+          else if (!std::strcmp(name, "numeric") || !std::strcmp(name, "integer") ||
+                   !std::strcmp(name, "character") || !std::strcmp(name, "logical") ||
+                   !std::strcmp(name, "glazelite_json") ||
+                   !std::strcmp(name, "glazelite_toml") ||
+                   !std::strcmp(name, "glazelite_yaml") ||
+                   !std::strcmp(name, "noquote") || !std::strcmp(name, "ts") ||
+                   !std::strcmp(name, "mts") || !std::strcmp(name, "matrix") ||
+                   !std::strcmp(name, "array")) known = true;
+          else if (may_convert && !known &&
+                   (!std::strcmp(name, "hms") || !std::strcmp(name, "ITime") ||
+                    !std::strcmp(name, "blob") || !std::strcmp(name, "vctrs_vctr"))) {
+            // Classes that jsonlite writes through their own method, which
+            // comes first here.
+            *convert = true;
+            return v;
+          } else if (may_convert) unknown = true;
+          else throw std::runtime_error(std::string("unsupported R class: ") + name);
         }
+      }
+      if (unknown && !known) {
+        *convert = true;  // R gives jsonlite's error, or writes it with force = TRUE
+        return v;
       }
     }
     if (datetime) {
       SEXP call = guard.add(Rf_lang2(opt_.time_format, x));
       int failed = 0;
       SEXP res = R_tryEvalSilent(call, R_GlobalEnv, &failed);
+      forget_names();
       if (failed || res == nullptr)
         throw std::runtime_error("could not convert date-time values");
       v.x = guard.add(res);
+      if (Rf_inherits(res, "glazelite_convert_error"))
+        callback_error(res, "could not convert date-time values");
       if (opt_.literals()) {
         if (TYPEOF(v.x) != REALSXP) throw std::runtime_error("could not convert date-time values");
         v.k = kind::stamp;
       } else if (TYPEOF(v.x) == STRSXP) v.k = kind::str;
       else if (TYPEOF(v.x) == REALSXP)
-        v.k = opt_.posixt == options::posix::mongo ? kind::mongo : kind::real;
+        v.k = opt_.posixt == options::posix::mongo ? kind::mongo
+            : opt_.always_decimal ? kind::epoch : kind::real;
       else throw std::runtime_error("could not convert date-time values");
       v.bind_pointers();
       return v;
@@ -867,9 +1380,19 @@ class writer {
       case INTSXP: v.k = kind::integer; break;
       case REALSXP: v.k = kind::real; break;
       case STRSXP: v.k = kind::str; break;
-      default: throw std::runtime_error("unsupported R type");
+      default:
+        if (may_convert) {
+          *convert = true;
+          return v;
+        }
+        throw std::runtime_error("unsupported R type");
     }
-    if (factor) {
+    if (json && opt_.json_verbatim && v.k == kind::str && !factor && !date && !int64) {
+      v.k = kind::verbatim;
+    } else if (int64) {
+      if (v.k != kind::real || factor || date) throw std::runtime_error("invalid integer64");
+      v.k = kind::int64;
+    } else if (factor) {
       v.levels = Rf_getAttrib(x, R_LevelsSymbol);
       if (v.k != kind::integer || TYPEOF(v.levels) != STRSXP)
         throw std::runtime_error("invalid factor");
@@ -879,6 +1402,7 @@ class writer {
       if (v.k != kind::integer && v.k != kind::real)
         throw std::runtime_error("invalid Date");
       if (!opt_.date_epoch) v.k = kind::date;
+      else if (v.k == kind::real && opt_.always_decimal && !opt_.literals()) v.k = kind::epoch;
     }
     v.bind_pointers();
     return v;
@@ -892,6 +1416,22 @@ class writer {
   GLZ_ALWAYS_INLINE void write_int_val(int value) {
     if (value == NA_INTEGER) missing("NA");
     else write_int_raw(value);
+  }
+
+  // Element i of an integer64 vector: the bits of the double.
+  static GLZ_ALWAYS_INLINE int64_t int64_at(const vec& v, R_xlen_t i) {
+    const double d = v.reals ? v.reals[i] : REAL_ELT(v.x, i);
+    int64_t value;
+    std::memcpy(&value, &d, sizeof value);
+    return value;
+  }
+
+  // Exact digits, never a decimal point: jsonlite ignores `digits` and
+  // `always_decimal` for integer64 as well.
+  GLZ_ALWAYS_INLINE void write_int64_val(int64_t value) {
+    if (value == kNaInteger64) { missing("NA"); return; }
+    out_.ensure(24);
+    out_.set_cur(glz::to_chars(out_.cur(), value));
   }
 
   GLZ_ALWAYS_INLINE void write_lgl_val(int value) {
@@ -963,14 +1503,18 @@ class writer {
     return out;
   }
 
-  void number_rounded(double v) {
+  // `decimal`: whether always_decimal applies.
+  void number_rounded(double v, bool decimal = true) {
     // Rounded output follows jsonlite: fixed notation for ordinary values,
     // and a number of significant digits for very large or small ones.
     char buf[64];
     int len;
     const double a = std::fabs(v);
     if (opt_.digits_signif) {
-      len = std::snprintf(buf, sizeof(buf), "%.*g", opt_.digits > 15 ? 15 : opt_.digits, v);
+      // jsonlite gives at most 17 significant digits, enough for any double;
+      // toTOML() and toYAML() keep their limit of 15.
+      const int most = opt_.literals() ? 15 : 17;
+      len = std::snprintf(buf, sizeof(buf), "%.*g", opt_.digits > most ? most : opt_.digits, v);
     } else if (opt_.digits < 10 && a < 2147483647.0 && a > 1e-5) {
       len = format_fixed(v, buf, opt_.digits);
     } else {
@@ -979,7 +1523,7 @@ class writer {
       len = std::snprintf(buf, sizeof(buf), "%.*g", static_cast<int>(significant), v);
     }
     len = point_as_decimal_separator(buf, len);
-    if (opt_.always_decimal) {
+    if (decimal && opt_.always_decimal) {
       bool all_digits = true;
       for (int i = 0; i < len; ++i) {
         const char c = buf[i];
@@ -1180,7 +1724,15 @@ class writer {
         return TYPEOF(levels) == STRSXP && code >= 1 && code <= XLENGTH(levels) &&
                STRING_ELT(levels, code - 1) == NA_STRING;
       }
-      case REALSXP: return R_IsNA(REAL_ELT(x, 0));
+      case REALSXP: {
+        if (Rf_inherits(x, "integer64")) {
+          const double d = REAL_ELT(x, 0);
+          int64_t value;
+          std::memcpy(&value, &d, sizeof value);
+          return value == kNaInteger64;
+        }
+        return R_IsNA(REAL_ELT(x, 0));
+      }
       case STRSXP: return STRING_ELT(x, 0) == NA_STRING;
       default: return false;
     }
@@ -1190,11 +1742,13 @@ class writer {
     switch (v.k) {
       case kind::lgl: return (v.ints ? v.ints[i] : LOGICAL_ELT(v.x, i)) == NA_LOGICAL;
       case kind::integer: return (v.ints ? v.ints[i] : INTEGER_ELT(v.x, i)) == NA_INTEGER;
+      case kind::int64: return int64_at(v, i) == kNaInteger64;
       case kind::factor: {
         const int code = v.ints ? v.ints[i] : INTEGER_ELT(v.x, i);
         return code == NA_INTEGER || na_level(v, code);
       }
       case kind::str:
+      case kind::verbatim:
 #if defined(R_VERSION) && R_VERSION >= R_Version(4, 5, 0)
         return (v.strs ? v.strs[i] : STRING_ELT(v.x, i)) == NA_STRING;
 #else
@@ -1225,6 +1779,9 @@ class writer {
       case kind::real:
         write_real_val(v.reals ? v.reals[i] : REAL_ELT(v.x, i));
         break;
+      case kind::int64:
+        write_int64_val(int64_at(v, i));
+        break;
       case kind::factor: {
         const int code = v.ints ? v.ints[i] : INTEGER_ELT(v.x, i);
         if (code == NA_INTEGER) { missing("NA"); break; }
@@ -1245,7 +1802,7 @@ class writer {
       }
       case kind::mongo: {
         const double ms = v.reals ? v.reals[i] : REAL_ELT(v.x, i);
-        if (!std::isfinite(ms)) { out_.literal("null"); break; }
+        if (!std::isfinite(ms)) { missing("NA"); break; }
         out_.ensure(52);
         char* p = out_.cur();
         std::memcpy(p, "{\"$date\":", 9);
@@ -1257,10 +1814,34 @@ class writer {
       case kind::stamp:
         stamp(v.reals ? v.reals[i] : REAL_ELT(v.x, i));
         break;
+      case kind::verbatim:
+        verbatim(STRING_ELT(v.x, i));
+        break;
+      case kind::epoch: {
+        const double d = v.reals ? v.reals[i] : REAL_ELT(v.x, i);
+        if (!std::isfinite(d)) {
+          write_nonfinite(d);
+        } else if (opt_.digits == NA_INTEGER) {
+          out_.ensure(40);
+          out_.set_cur(glz::to_chars(out_.cur(), d));
+        } else {
+          number_rounded(d, false);
+        }
+        break;
+      }
     }
   }
 
   void vector(const vec& v, R_xlen_t n) {
+    if (v.k == kind::verbatim) [[unlikely]] {
+      // jsonlite inserts the text as it is, without an array around it;
+      // several texts cannot form one value.
+      if (n != 1)
+        throw std::runtime_error("json_verbatim = TRUE needs JSON text of length one, not " +
+                                 std::to_string(n));
+      scalar(v, 0);
+      return;
+    }
     out_.put('[');
     if (n == 0) { out_.put(']'); return; }
 
@@ -1432,26 +2013,13 @@ class writer {
     const R_xlen_t n = XLENGTH(x);
     if (TYPEOF(names) != STRSXP || XLENGTH(names) != n)
       throw std::runtime_error("invalid names");
+    protect_guard guard;
+    names = object_keys(names, guard, false);
     out_.put('{');
     for (R_xlen_t i = 0; i < n; ++i) {
       if (i) out_.put(',');
       newline(depth + 1);
-      SEXP name = STRING_ELT(names, i);
-      if (opt_.literals() && name != NA_STRING && Rf_length(name) == 0) {
-        // TOML and YAML have the empty key, and their readers return it as
-        // this name.
-        out_.literal("\"\"");
-      } else if (name == NA_STRING || Rf_length(name) == 0) {
-        // As in jsonlite, an element without a name is keyed by its position.
-        out_.ensure(24);
-        char* p = out_.cur();
-        *p++ = '"';
-        p = glz::to_chars_40kb(p, static_cast<int64_t>(i + 1));
-        *p++ = '"';
-        out_.set_cur(p);
-      } else {
-        string(name);
-      }
+      key(STRING_ELT(names, i), i);
       colon();
       value(VECTOR_ELT(x, i), depth + 1);
       interrupt(i);
@@ -1475,30 +2043,64 @@ class writer {
     SEXP row_names = guard.add(Rf_getAttrib(x, R_RowNamesSymbol));
     f.cols.resize(static_cast<size_t>(ncol));
     const char* col_sep = pretty() ? ": " : ":";
+    SEXP keys = ncol > 0 ? object_keys(f.names, guard, true) : f.names;
+    // jsonlite writes raw and complex columns differently in records than
+    // elsewhere (see .convert()); with dataframe = "columns", a column is
+    // written as a value of its own.
+    const bool in_records = opt_.dataframe != options::layout::columns;
     for (R_xlen_t j = 0; j < ncol; ++j) {
       column& col = f.cols[static_cast<size_t>(j)];
       col.x = VECTOR_ELT(x, j);
-      col.key_first = encode_charsxp(STRING_ELT(f.names, j), "\"NA\"");
+      col.key_first = encode_charsxp(STRING_ELT(keys, j), "\"NA\"");
       if (col.key_first.empty()) throw std::runtime_error(kBytesError);
       col.key_first += col_sep;
       col.key_comma.reserve(col.key_first.size() + 1);
       col.key_comma.push_back(',');
       col.key_comma.append(col.key_first);
 
-      R_xlen_t rows;
-      SEXP dim = Rf_getAttrib(col.x, R_DimSymbol);
-      if (Rf_inherits(col.x, "data.frame")) {
-        col.nested = std::make_unique<frame_info>(prepare_frame(col.x, guard, depth + 1));
-        rows = col.nested->rows;
-        f.all_plain = false;
-      } else if (TYPEOF(col.x) == VECSXP && !Rf_inherits(col.x, "POSIXlt")) {
-        if (dim != R_NilValue)
-          throw std::runtime_error("data frame columns with dimensions must be atomic matrices");
-        col.is_list = true;
-        rows = XLENGTH(col.x);
-        f.all_plain = false;
-      } else {
-        col.v = classify(col.x, guard);
+      R_xlen_t rows = 0;
+      for (int step = 0;; ++step) {
+        if (step > 100) throw std::runtime_error("could not convert a data frame column to JSON");
+        SEXP dim = Rf_getAttrib(col.x, R_DimSymbol);
+        if (Rf_inherits(col.x, "data.frame")) {
+          col.nested = std::make_unique<frame_info>(prepare_frame(col.x, guard, depth + 1));
+          rows = col.nested->rows;
+          f.all_plain = false;
+          break;
+        }
+        if (TYPEOF(col.x) == VECSXP && !Rf_inherits(col.x, "POSIXlt") &&
+            !(opt_.convert != R_NilValue && (Rf_isS4(col.x) || Rf_inherits(col.x, "blob")))) {
+          if (dim != R_NilValue) {
+            // A list matrix or array; toTOML() and toYAML() keep rejecting it.
+            if (opt_.literals())
+              throw std::runtime_error("data frame columns with dimensions must be atomic matrices");
+            array_layout(dim, XLENGTH(col.x), depth + 1, 1, col.lens, col.steps);
+            col.is_array = true;
+            rows = INTEGER(dim)[0];
+            f.all_plain = false;
+            break;
+          }
+          col.is_list = true;
+          rows = XLENGTH(col.x);
+          f.all_plain = false;
+          break;
+        }
+        bool convert = false;
+        col.v = classify(col.x, guard, &convert);
+        if (!convert) break;
+        if (!in_records) {
+          col.foreign = true;
+          rows = (TYPEOF(dim) == INTSXP && XLENGTH(dim) >= 1) ? INTEGER(dim)[0] : Rf_xlength(col.x);
+          f.all_plain = false;
+          break;
+        }
+        col.x = this->convert(col.x, true, guard);
+        if (Rf_inherits(col.x, "glazelite_verbatim"))
+          throw std::runtime_error("could not convert a data frame column to JSON");
+      }
+      if (!col.nested && !col.is_list && !col.is_array && !col.foreign) {
+        SEXP dim = Rf_getAttrib(col.x, R_DimSymbol);
+        if (col.v.k == kind::verbatim) f.all_plain = false;
         if (col.v.k == kind::factor && !opt_.factor_integer && col.v.nlevels > 0 &&
             col.v.nlevels <= 65536) {
           col.level_json.resize(static_cast<size_t>(col.v.nlevels));
@@ -1508,7 +2110,18 @@ class writer {
               col.max_level_len = col.level_json[static_cast<size_t>(k)].size();
           }
         }
-        if (dim != R_NilValue) {
+        // An array of one dimension is written as a vector, and one of more
+        // than two as slices of its first dimension, as in jsonlite.
+        // toTOML() and toYAML() keep rejecting them.
+        const bool plain_dim = !opt_.literals() && TYPEOF(dim) == INTSXP;
+        if (plain_dim && XLENGTH(dim) == 1) {
+          rows = XLENGTH(col.v.x);
+        } else if (plain_dim && XLENGTH(dim) > 2) {
+          array_layout(dim, XLENGTH(col.v.x), depth + 1, 1, col.lens, col.steps);
+          col.is_array = true;
+          rows = INTEGER(dim)[0];
+          f.all_plain = false;
+        } else if (dim != R_NilValue) {
           if (TYPEOF(dim) != INTSXP || XLENGTH(dim) != 2 ||
               INTEGER(dim)[0] < 0 || INTEGER(dim)[1] < 0 ||
               static_cast<R_xlen_t>(INTEGER(dim)[0]) * INTEGER(dim)[1] != XLENGTH(col.v.x))
@@ -1529,7 +2142,8 @@ class writer {
     if (ncol == 0) f.rows = row_names == R_NilValue ? 0 : XLENGTH(row_names);
     // Character row names are data and are written as "_row", as in jsonlite.
     if (opt_.rownames != 0 && row_names != R_NilValue && XLENGTH(row_names) == f.rows &&
-        (TYPEOF(row_names) == STRSXP || (opt_.rownames == 1 && TYPEOF(row_names) == INTSXP)))
+        (TYPEOF(row_names) == STRSXP || (opt_.rownames == 1 && TYPEOF(row_names) == INTSXP)) &&
+        !(opt_.rownames == NA_LOGICAL && !opt_.literals() && all_digits(row_names)))
       f.row_names = row_names;
     // A column that is itself called "_row" would give the key twice. As in
     // jsonlite, the row names then take the place of that column; unlike
@@ -1541,6 +2155,10 @@ class writer {
         col.x = f.row_names;
         col.is_list = false;
         col.is_matrix = false;
+        col.is_array = false;
+        col.lens.clear();
+        col.steps.clear();
+        col.foreign = false;
         col.nrow = col.ncol = 0;
         col.nested.reset();
         col.level_json.clear();
@@ -1549,7 +2167,9 @@ class writer {
         f.row_names = R_NilValue;
         f.all_plain = true;
         for (const column& c : f.cols)
-          if (c.nested || c.is_list || c.is_matrix) f.all_plain = false;
+          if (c.nested || c.is_list || c.is_matrix || c.is_array || c.foreign ||
+              c.v.k == kind::verbatim)
+            f.all_plain = false;
         row_column_replaced_ = true;
         break;
       }
@@ -1562,6 +2182,7 @@ class writer {
         bound += col.key_comma.size();
         switch (col.v.k) {
           case kind::integer: bound += 16; break;
+          case kind::int64:   bound += 24; break;
           case kind::real:    bound += 40; break;
           case kind::lgl:     bound += 6; break;
           case kind::str:     bound += 132; break;
@@ -1569,6 +2190,8 @@ class writer {
           case kind::date:    bound += 40; break;
           case kind::mongo:   bound += 52; break;
           case kind::stamp:   bound += 40; break;
+          case kind::verbatim: break;  // never plain
+          case kind::epoch:   bound += 40; break;
         }
       }
       f.fast_row_bound = bound;
@@ -1576,9 +2199,22 @@ class writer {
     return f;
   }
 
+  // Whether every row name consists of digits only. jsonlite does not write
+  // such character row names unless rownames = TRUE.
+  static bool all_digits(SEXP row_names) {
+    if (TYPEOF(row_names) != STRSXP) return false;
+    for (R_xlen_t i = 0, n = XLENGTH(row_names); i < n; ++i) {
+      SEXP s = STRING_ELT(row_names, i);
+      if (s == NA_STRING || Rf_length(s) == 0) return false;
+      for (const char* p = CHAR(s); *p; ++p)
+        if (*p < '0' || *p > '9') return false;
+    }
+    return true;
+  }
+
   bool can_use_fast_frame(const frame_info& f) const noexcept {
     return f.all_plain && opt_.dataframe == options::layout::rows &&
-           !pretty() && !opt_.na_string &&
+           !pretty() && !opt_.na_string && !opt_.na_given &&
            opt_.digits == NA_INTEGER && !opt_.always_decimal;
   }
 
@@ -1610,6 +2246,15 @@ class writer {
           if (!single_ensure) { out_.set_cur(p); out_.ensure(klen + 16); p = out_.cur(); }
           std::memcpy(p, key.data(), klen);
           p = glz::to_chars_40kb(p + klen, static_cast<int32_t>(val));
+          break;
+        }
+        case kind::int64: {
+          const int64_t val = int64_at(v, row);
+          if (val == kNaInteger64) continue;
+          first = false;
+          if (!single_ensure) { out_.set_cur(p); out_.ensure(klen + 24); p = out_.cur(); }
+          std::memcpy(p, key.data(), klen);
+          p = glz::to_chars(p + klen, val);
           break;
         }
         case kind::real: {
@@ -1721,6 +2366,10 @@ class writer {
         }
         case kind::stamp:
           break;  // toTOML() and toYAML() set always_decimal, which rules this path out
+        case kind::verbatim:
+          break;  // never plain, see prepare_frame()
+        case kind::epoch:
+          break;  // only with always_decimal, which rules this path out
       }
     }
     if (f.row_names != R_NilValue) {
@@ -1752,12 +2401,13 @@ class writer {
     };
     for (size_t j = 0; j < f.cols.size(); ++j) {
       const column& col = f.cols[j];
-      const bool plain = !col.nested && !col.is_list && !col.is_matrix;
-      // Missing fields are omitted from records, as in jsonlite.
-      // toYAML() writes them as null, which keeps the column where every
-      // row lacks it.
-      if (plain && !values && !opt_.na_string && !opt_.yaml && is_missing(col.v, row) &&
-          !toml_keeps(col.v, row)) continue;
+      const bool plain = !col.nested && !col.is_list && !col.is_matrix && !col.is_array;
+      // Missing fields are omitted from records unless `na` is given, as in
+      // jsonlite. toYAML() writes them as null, which keeps the column where
+      // every row lacks it.
+      if (plain && !values && ((!opt_.na_given && !opt_.na_string && !opt_.yaml) ||
+                               col.v.k == kind::verbatim) &&
+          is_missing(col.v, row) && !toml_keeps(col.v, row)) continue;
       // TOML has no null: a cell of a list column that is NULL or a single
       // missing value is left out as well.
       if (opt_.toml && col.is_list &&
@@ -1769,6 +2419,10 @@ class writer {
         frame_row(*col.nested, row, depth + 1);
       } else if (col.is_list) {
         value(VECTOR_ELT(col.x, row), depth + 1);
+      } else if (col.is_array) {
+        // A list matrix or a higher array contributes the slice of its row.
+        if (TYPEOF(col.x) == VECSXP) list_level(col.x, col.lens, col.steps, 0, row, depth + 1);
+        else array_level(col.v, col.lens, col.steps, 0, row, depth + 1);
       } else if (col.is_matrix) {
         // A matrix column contributes its row as an array.
         out_.put('[');
@@ -1809,6 +2463,7 @@ class writer {
 
   void frame(SEXP x, unsigned depth) {
     protect_guard guard;
+    const frame_scope scope(*this);
     const frame_info f = prepare_frame(x, guard, depth);
     if (opt_.dataframe == options::layout::columns) {
       out_.put('{');
@@ -1819,7 +2474,8 @@ class writer {
         first = false;
         newline(depth + 1);
         out_.append(col.key_first.data(), col.key_first.size());
-        if (!col.nested && !col.is_list && !col.is_matrix) vector(col.v, f.rows);
+        if (!col.nested && !col.is_list && !col.is_matrix && !col.is_array && !col.foreign)
+          vector(col.v, f.rows);
         else value(col.x, depth + 1, true);
       }
       if (f.row_names != R_NilValue) {
@@ -1859,15 +2515,70 @@ class writer {
   }
 
   void array(SEXP x, SEXP dim, unsigned depth) {
-    if (TYPEOF(x) == VECSXP) throw std::runtime_error("unsupported array type");
+    if (TYPEOF(x) == VECSXP) {
+      list_array(x, dim, depth);
+      return;
+    }
     protect_guard guard;
-    const vec v = classify(x, guard);
-    if (TYPEOF(dim) != INTSXP || XLENGTH(dim) == 0)
+    bool convert = false;
+    const vec v = classify(x, guard, &convert);
+    if (convert) {
+      // A complex or raw matrix, say: R rewrites it and keeps its dimensions.
+      foreign(x, depth, false);
+      return;
+    }
+    std::vector<R_xlen_t> lens, steps;
+    array_layout(dim, XLENGTH(v.x), depth, 0, lens, steps);
+    array_level(v, lens, steps, 0, 0, depth);
+  }
+
+  // A list matrix or array, as jsonlite writes it: nested arrays of its
+  // elements, which are written without auto_unbox and keep_vec_names.
+  // toTOML() and toYAML() keep rejecting it.
+  [[gnu::cold, gnu::noinline]] void list_array(SEXP x, SEXP dim, unsigned depth) {
+    if (opt_.literals()) throw std::runtime_error("unsupported array type");
+    std::vector<R_xlen_t> lens, steps;
+    array_layout(dim, XLENGTH(x), depth, 0, lens, steps);
+    list_level(x, lens, steps, 0, 0, depth);
+  }
+
+  void list_level(SEXP x, const std::vector<R_xlen_t>& lens, const std::vector<R_xlen_t>& steps,
+                  size_t level, R_xlen_t offset, unsigned depth) {
+    const R_xlen_t n = lens[level];
+    const bool leaf = level + 1 == lens.size();
+    out_.put('[');
+    for (R_xlen_t i = 0; i < n; ++i) {
+      if (i) {
+        if (leaf) separator();
+        else out_.put(',');
+      }
+      const R_xlen_t index = offset + i * steps[level];
+      if (leaf) {
+        const boxed_scope scope(*this);
+        value(VECTOR_ELT(x, index), depth + 1);
+      } else {
+        newline(depth + 1);
+        list_level(x, lens, steps, level + 1, index, depth + 1);
+      }
+      interrupt(++array_steps_);
+    }
+    if (n && !leaf) newline(depth);
+    out_.put(']');
+  }
+
+  // The nesting levels of an array with dimensions `dim` and `length`
+  // elements, outermost first, from dimension `first` on: their lengths and
+  // the distances between their elements. The dimensions are in their
+  // order, or with matrix = "columnmajor" in reverse order, as in jsonlite.
+  // A data frame column passes `first` = 1: its rows are the slices of the
+  // first dimension.
+  void array_layout(SEXP dim, R_xlen_t length, unsigned depth, R_xlen_t first,
+                    std::vector<R_xlen_t>& lens, std::vector<R_xlen_t>& steps) const {
+    if (TYPEOF(dim) != INTSXP || XLENGTH(dim) <= first)
       throw std::runtime_error("invalid array dimensions");
     const R_xlen_t ndim = XLENGTH(dim);
     if (ndim > 1000 || depth > 1000 - ndim)
       throw std::runtime_error("JSON nesting is too deep");
-    const R_xlen_t length = XLENGTH(v.x);
     std::vector<R_xlen_t> strides(static_cast<size_t>(ndim), 0);
     R_xlen_t size = 1;
     for (R_xlen_t axis = 0; axis < ndim; ++axis) {
@@ -1884,16 +2595,24 @@ class writer {
     }
     if (length != 0 && size != length)
       throw std::runtime_error("array dimensions do not match its length");
-    array_level(v, dim, strides, 0, 0, depth);
+    const R_xlen_t nlevels = ndim - first;
+    lens.resize(static_cast<size_t>(nlevels));
+    steps.resize(static_cast<size_t>(nlevels));
+    for (R_xlen_t level = 0; level < nlevels; ++level) {
+      const R_xlen_t axis = opt_.columnmajor ? ndim - 1 - level : first + level;
+      lens[static_cast<size_t>(level)] = INTEGER(dim)[axis];
+      steps[static_cast<size_t>(level)] = strides[static_cast<size_t>(axis)];
+    }
   }
 
-  void array_level(const vec& v, SEXP dim, const std::vector<R_xlen_t>& strides,
-                   R_xlen_t axis, R_xlen_t offset, unsigned depth) {
-    const R_xlen_t n = INTEGER(dim)[axis];
-    const bool leaf = axis + 1 == XLENGTH(dim);
+  void array_level(const vec& v, const std::vector<R_xlen_t>& lens,
+                   const std::vector<R_xlen_t>& strides, size_t level, R_xlen_t offset,
+                   unsigned depth) {
+    const R_xlen_t n = lens[level];
+    const bool leaf = level + 1 == lens.size();
     out_.put('[');
     if (leaf && n > 0 && !pretty()) {
-      const R_xlen_t stride = strides[static_cast<size_t>(axis)];
+      const R_xlen_t stride = strides[level];
       if (v.k == kind::real && v.reals && opt_.digits == NA_INTEGER && !opt_.always_decimal) {
         const double* p = v.reals + offset;
         constexpr R_xlen_t kBlock = 1024;
@@ -1956,11 +2675,11 @@ class writer {
         if (leaf) separator();
         else out_.put(',');
       }
-      const R_xlen_t index = offset + i * strides[static_cast<size_t>(axis)];
+      const R_xlen_t index = offset + i * strides[level];
       if (leaf) scalar(v, index);
       else {
         newline(depth + 1);
-        array_level(v, dim, strides, axis + 1, index, depth + 1);
+        array_level(v, lens, strides, level + 1, index, depth + 1);
       }
       interrupt(++array_steps_);
     }
@@ -1994,6 +2713,23 @@ SEXP warn_row_column(SEXP result, bool replaced) {
   return result;
 }
 
+// Gives jsonlite's message for keep_vec_names = TRUE, after all C++ objects
+// of the call are gone: a calling handler for messages may leave the call.
+SEXP tell_vec_names(SEXP result, bool kept) {
+  if (kept) {
+    PROTECT(result);
+    SEXP text = PROTECT(Rf_mkString(
+        "Input to asJSON(keep_vec_names=TRUE) is a named vector. In a future version of "
+        "jsonlite, this option will not be supported, and named vectors will be translated "
+        "into arrays instead of objects. If you want JSON object output, please use a named "
+        "list instead. See ?toJSON."));
+    SEXP call = PROTECT(Rf_lang2(Rf_install("message"), text));
+    Rf_eval(call, R_BaseEnv);
+    UNPROTECT(3);
+  }
+  return result;
+}
+
 }  // namespace
 
 // See glazelite.h.
@@ -2010,7 +2746,7 @@ std::string glazelite::write_generated_json(SEXP x, SEXP opts, bool& row_column_
 }
 
 extern "C" SEXP glazelite_to_json(SEXP x, SEXP opts) {
-  bool replaced = false;
+  bool replaced = false, kept = false;
   SEXP result = glazelite::guarded([&]() -> SEXP {
     const options opt(opts);
     output out(nullptr, false, estimate_size(x));
@@ -2018,13 +2754,14 @@ extern "C" SEXP glazelite_to_json(SEXP x, SEXP opts) {
     w.value(x);
     out.finish();
     replaced = w.row_column_replaced();
+    kept = w.vec_names_kept();
     return as_r_string(out);
   });
-  return warn_row_column(result, replaced);
+  return tell_vec_names(warn_row_column(result, replaced), kept);
 }
 
 extern "C" SEXP glazelite_write_json(SEXP x, SEXP path, SEXP opts) {
-  bool replaced = false;
+  bool replaced = false, kept = false;
   SEXP result = glazelite::guarded([&]() -> SEXP {
     const options opt(opts);
     output out(path_option(path));
@@ -2033,9 +2770,10 @@ extern "C" SEXP glazelite_write_json(SEXP x, SEXP path, SEXP opts) {
     if (opt.indent >= 0) out.put('\n');
     out.finish();
     replaced = w.row_column_replaced();
+    kept = w.vec_names_kept();
     return R_NilValue;
   });
-  return warn_row_column(result, replaced);
+  return tell_vec_names(warn_row_column(result, replaced), kept);
 }
 
 // Writes the records of one batch as newline-delimited JSON. With a path
@@ -2043,7 +2781,7 @@ extern "C" SEXP glazelite_write_json(SEXP x, SEXP path, SEXP opts) {
 // `range` holds the first and the last record to write (one-based), or is
 // NULL for the whole batch.
 extern "C" SEXP glazelite_stream_batch(SEXP x, SEXP path, SEXP opts, SEXP range) {
-  bool replaced = false;
+  bool replaced = false, kept = false;
   SEXP result = glazelite::guarded([&]() -> SEXP {
     const options opt(opts);
     R_xlen_t from = 0, to = -1;
@@ -2060,6 +2798,7 @@ extern "C" SEXP glazelite_stream_batch(SEXP x, SEXP path, SEXP opts, SEXP range)
       w.stream_batch(x, from, to);
       out.finish();
       replaced = w.row_column_replaced();
+      kept = w.vec_names_kept();
       return as_r_string(out);
     }
     output out(path_option(path), true);
@@ -2067,9 +2806,10 @@ extern "C" SEXP glazelite_stream_batch(SEXP x, SEXP path, SEXP opts, SEXP range)
     w.stream_batch(x, from, to);
     out.finish();
     replaced = w.row_column_replaced();
+    kept = w.vec_names_kept();
     return R_NilValue;
   });
-  return warn_row_column(result, replaced);
+  return tell_vec_names(warn_row_column(result, replaced), kept);
 }
 
 #endif  // GLAZELITE_NO_BACKEND

@@ -4,17 +4,7 @@
 \alias{stream_in}
 \title{Read newline-delimited JSON in pages}
 \usage{
-stream_in(
-  con,
-  handler = NULL,
-  pagesize = 500L,
-  verbose = FALSE,
-  simplifyVector = TRUE,
-  simplifyDataFrame = simplifyVector,
-  simplifyMatrix = simplifyVector,
-  nestedDataFrame = TRUE,
-  encoding = "UTF-8"
-)
+stream_in(con, handler = NULL, pagesize = 500L, verbose = FALSE, ...)
 }
 \arguments{
 \item{con}{An input path or an R connection. A path may name a file
@@ -30,24 +20,16 @@ are collected and returned.}
 
 \item{verbose}{Accepted for compatibility with jsonlite and ignored.}
 
-\item{simplifyVector}{Simplify arrays of scalar values to atomic vectors.}
-
-\item{simplifyDataFrame}{Simplify arrays of records to data frames. Has no
-effect unless \code{simplifyVector} is also \code{TRUE}.}
-
-\item{simplifyMatrix}{Simplify regular arrays of arrays to matrices and
-higher-dimensional arrays. Has no effect unless \code{simplifyVector} is also
-\code{TRUE}.}
-
-\item{nestedDataFrame}{In a data frame, whether a field that holds objects
-becomes a data frame column, as in jsonlite, or, if \code{FALSE}, a list
-column of named lists. Has no effect unless \code{simplifyDataFrame} is in
-effect. jsonlite has no such argument.}
-
-\item{encoding}{The encoding of the file when \code{con} is a path: \code{"UTF-8"}
+\item{...}{Options for the records, by name, as in jsonlite:
+\code{simplifyVector} (default \code{TRUE}), \code{simplifyDataFrame} and
+\code{simplifyMatrix} (default \code{simplifyVector}) and \code{flatten} (default
+\code{FALSE}), which mean what they mean for \code{\link[=fromJSON]{fromJSON()}}; and two of
+glazelite: \code{nestedDataFrame} (default \code{TRUE}, see \code{\link[=fromJSON]{fromJSON()}}) and
+\code{encoding}, the encoding of the file when \code{con} is a path: \code{"UTF-8"}
 (the default) or a name that \code{\link[=iconv]{iconv()}} knows, such as \code{"latin1"} or
 \code{"UTF-16LE"}. For a connection, give the encoding when the connection is
-created, as in \code{file(path, encoding = "latin1")}.}
+created, as in \code{file(path, encoding = "latin1")}. Any other argument is
+an error, as in jsonlite.}
 }
 \value{
 Without a \code{handler}, the collected records: a data frame when all
@@ -81,9 +63,16 @@ total <- 0
 stream_in(path, handler = function(page) total <<- total + sum(page$value),
           pagesize = 2)
 total
+
+# Collect the pages and combine them
+pages <- list()
+stream_in(path, handler = function(page) pages[[length(pages) + 1]] <<- page,
+          pagesize = 2)
+rbind_pages(pages)
 unlink(path)
 \dontshow{\}) # examplesIf}
 }
 \seealso{
-\code{\link[=stream_out]{stream_out()}} to write newline-delimited JSON.
+\code{\link[=stream_out]{stream_out()}} to write newline-delimited JSON, \code{\link[=rbind_pages]{rbind_pages()}}
+to combine pages.
 }

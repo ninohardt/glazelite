@@ -115,11 +115,15 @@ unlink(path)
 
 # Malformed data frames are rejected instead of being read out of bounds.
 ragged <- structure(list(a = 1:3, b = 1:2), class = "data.frame", row.names = 1:3)
-cube <- structure(list(a = array(1:8, c(2, 2, 2))), class = "data.frame", row.names = 1:2)
 unnamed <- structure(list(1:2), class = "data.frame", row.names = 1:2)
-for (x in list(ragged, cube, unnamed)) {
+cube_ragged <- structure(list(a = array(1:8, c(2, 2, 2)), b = 1:3), class = "data.frame", row.names = 1:3)
+for (x in list(ragged, unnamed, cube_ragged)) {
   stopifnot(inherits(try(json(x), silent = TRUE), "try-error"))
 }
+# An array column of more than two dimensions: each row is its slice, as in
+# jsonlite (0.3.0 rejected it).
+cube <- structure(list(a = array(1:8, c(2, 2, 2))), class = "data.frame", row.names = 1:2)
+stopifnot(identical(json(cube), '[{"a":[[1,5],[3,7]]},{"a":[[2,6],[4,8]]}]'))
 
 if (requireNamespace("jsonlite", quietly = TRUE)) {
   for (layout in c("rows", "columns", "values")) {
@@ -147,3 +151,65 @@ stopifnot(identical(json(na_level, factor = "integer"), '[{"id":1,"v":1},{"id":2
 stopifnot(identical(json(na_level, dataframe = "columns"), '{"id":[1,2],"v":["A",null]}'))
 stopifnot(identical(json(na_level, dataframe = "values"), '[[1,"A"],[2,null]]'))
 stopifnot(identical(json(na_level$v), '["A",null]'))
+
+# A time series is written as its values and an "mts" as its matrix, as in
+# jsonlite; "matrix" and "array" as explicit classes change nothing.
+stopifnot(identical(json(ts(1:4)), "[1,2,3,4]"))
+stopifnot(identical(json(ts(c(1.5, NA, Inf)), na = "string"), '[1.5,"NA","Inf"]'))
+stopifnot(identical(json(ts(c("a", NA))), '["a",null]'))
+stopifnot(identical(json(ts(matrix(c(1.5, 2, 3, 4, 5, 6), 3, 2))),
+                    "[[1.5,4],[2,5],[3,6]]"))
+stopifnot(identical(json(list(y = ts(1:2)), auto_unbox = TRUE), '{"y":[1,2]}'))
+stopifnot(identical(json(data.frame(a = 1:2, b = I(ts(3:4)))),
+                    '[{"a":1,"b":3},{"a":2,"b":4}]'))
+stopifnot(identical(json(structure(1:4, dim = c(2L, 2L), class = c("matrix", "array"))),
+                    "[[1,3],[2,4]]"))
+stopifnot(identical(json(structure(1:8, dim = c(2L, 2L, 2L), class = "array")),
+                    "[[[1,5],[3,7]],[[2,6],[4,8]]]"))
+stopifnot(identical(as.character(toTOML(list(s = ts(1:3)))), "s = [1, 2, 3]\n"))
+
+# bit64::integer64 is written as exact integers. The vectors are made here
+# without bit64: the bits of each double are a 64-bit integer, low word first.
+int64 <- function(lo, hi) {
+  bits <- writeBin(as.vector(rbind(as.integer(lo), as.integer(hi))), raw(),
+                   endian = "little")
+  structure(readBin(bits, "double", n = length(lo), endian = "little"),
+            class = "integer64")
+}
+# 1, 2^53 + 1, -(2^53 + 1), 2^63 - 1, NA (the smallest 64-bit integer)
+big <- int64(c(1L, 1L, -1L, -1L, 0L), c(0L, 2097152L, -2097153L, 2147483647L, NA))
+# Without bit64 loaded, `[` would drop the class.
+pick <- function(i) structure(unclass(big)[i], class = "integer64")
+stopifnot(identical(json(big), "[1,9007199254740993,-9007199254740993,9223372036854775807,null]"))
+stopifnot(identical(json(big, na = "string"),
+                    '[1,9007199254740993,-9007199254740993,9223372036854775807,"NA"]'))
+stopifnot(identical(json(big, digits = 2, always_decimal = TRUE),
+                    "[1,9007199254740993,-9007199254740993,9223372036854775807,null]"))
+stopifnot(identical(json(pick(2), auto_unbox = TRUE), "9007199254740993"))
+stopifnot(identical(json(pick(5), auto_unbox = TRUE, na = "string"), '"NA"'))
+stopifnot(identical(json(structure(numeric(), class = "integer64")), "[]"))
+id_df <- data.frame(v = 1:2)
+id_df$id <- pick(c(2, 5))
+stopifnot(identical(json(id_df), '[{"v":1,"id":9007199254740993},{"v":2}]'))
+stopifnot(identical(json(id_df, pretty = TRUE),
+                    '[\n  {\n    "v": 1,\n    "id": 9007199254740993\n  },\n  {\n    "v": 2\n  }\n]'))
+stopifnot(identical(json(id_df, na = "string"),
+                    '[{"v":1,"id":9007199254740993},{"v":2,"id":"NA"}]'))
+stopifnot(identical(json(id_df, dataframe = "columns"),
+                    '{"v":[1,2],"id":[9007199254740993,null]}'))
+stopifnot(identical(json(id_df, dataframe = "values"),
+                    "[[1,9007199254740993],[2,null]]"))
+path <- tempfile(fileext = ".ndjson")
+stream_out(id_df, path, verbose = FALSE)
+stopifnot(identical(readLines(path), c('{"v":1,"id":9007199254740993}', '{"v":2}')))
+unlink(path)
+stopifnot(identical(as.character(toTOML(list(id = pick(1:4)))),
+                    "id = [1, 9007199254740993, -9007199254740993, 9223372036854775807]\n"))
+stopifnot(identical(as.character(toYAML(list(id = pick(2)))), "id: 9007199254740993\n"))
+stopifnot(grepl("missing value", tryCatch(toTOML(list(id = big)), error = conditionMessage)))
+id_cells <- data.frame(v = 1:2)
+id_cells$cell <- list(pick(5), pick(2))
+stopifnot(identical(as.character(toTOML(list(rows = id_cells))),
+                    "[[rows]]\nv = 1\n\n[[rows]]\nv = 2\ncell = 9007199254740993\n"))
+stopifnot(identical(tryCatch(json(structure(1L, class = "integer64")), error = conditionMessage),
+                    "invalid integer64"))

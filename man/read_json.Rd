@@ -4,30 +4,17 @@
 \alias{read_json}
 \title{Parse a JSON file with Glaze}
 \usage{
-read_json(
-  path,
-  simplifyVector = FALSE,
-  simplifyDataFrame = simplifyVector,
-  simplifyMatrix = simplifyVector,
-  nestedDataFrame = TRUE
-)
+read_json(path, simplifyVector = FALSE, ...)
 }
 \arguments{
-\item{path}{Input file path.}
+\item{path}{Input file path, or a URL starting with \verb{http://}, \verb{https://},
+\verb{ftp://}, \verb{ftps://} or \verb{file://}, which is read with \code{\link[base:connections]{base::url()}}, as
+jsonlite reads it with \code{\link[=file]{file()}}.}
 
 \item{simplifyVector}{Simplify arrays of scalar values to atomic vectors.}
 
-\item{simplifyDataFrame}{Simplify arrays of records to data frames. Has no
-effect unless \code{simplifyVector} is also \code{TRUE}.}
-
-\item{simplifyMatrix}{Simplify regular arrays of arrays to matrices and
-higher-dimensional arrays. Has no effect unless \code{simplifyVector} is also
-\code{TRUE}.}
-
-\item{nestedDataFrame}{In a data frame, whether a field that holds objects
-becomes a data frame column, as in jsonlite, or, if \code{FALSE}, a list
-column of named lists. Has no effect unless \code{simplifyDataFrame} is in
-effect. jsonlite has no such argument.}
+\item{...}{Further arguments of \code{\link[=fromJSON]{fromJSON()}}, such as \code{simplifyDataFrame},
+\code{simplifyMatrix}, \code{flatten}, \code{bigint_as_char} and \code{nestedDataFrame}.}
 }
 \value{
 An R object: a named list for a JSON object; a list, atomic vector,
@@ -42,7 +29,10 @@ with a \code{handler} to process large NDJSON files page by page.
 }
 \details{
 As in jsonlite, \code{read_json()} returns nested lists unless
-\code{simplifyVector = TRUE}.
+\code{simplifyVector = TRUE}, and \code{simplifyDataFrame} and \code{simplifyMatrix}
+default to \code{simplifyVector}. A file that starts with a UTF-8 byte-order
+mark gives a warning and is read without it, and a compressed file
+(gzip, bzip2 or xz) is decompressed, as in jsonlite.
 }
 \examples{
 \dontshow{if (glazelite_available()) withAutoprint(\{ # examplesIf}

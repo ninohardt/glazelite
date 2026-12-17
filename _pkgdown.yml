@@ -44,6 +44,11 @@ reference:
     contents:
       - stream_out
       - stream_in
+  - title: Data frames read from JSON
+    desc: Flatten nested data frames and combine pages, as jsonlite does.
+    contents:
+      - flatten
+      - rbind_pages
   - title: Read and write TOML
     desc: TOML text and files, with the rules of fromJSON() and toJSON().
     contents:
@@ -54,6 +59,12 @@ reference:
     contents:
       - fromYAML
       - toYAML
+  - title: Serialize R objects and encode binary data
+    desc: R objects as JSON and back, base64, and compressed JSON, as in jsonlite.
+    contents:
+      - serializeJSON
+      - base64_enc
+      - as_gzjson_raw
   - title: Reformat and check JSON text
     contents:
       - prettify

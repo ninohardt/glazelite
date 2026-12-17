@@ -30,10 +30,10 @@ SEXP unavailable() {
 extern "C" SEXP glazelite_to_json(SEXP, SEXP) { return unavailable(); }
 extern "C" SEXP glazelite_write_json(SEXP, SEXP, SEXP) { return unavailable(); }
 extern "C" SEXP glazelite_stream_batch(SEXP, SEXP, SEXP, SEXP) { return unavailable(); }
-extern "C" SEXP glazelite_from_json(SEXP, SEXP, SEXP, SEXP, SEXP) { return unavailable(); }
+extern "C" SEXP glazelite_from_json(SEXP, SEXP, SEXP, SEXP, SEXP, SEXP) { return unavailable(); }
 extern "C" SEXP glazelite_from_ndjson(SEXP, SEXP, SEXP, SEXP, SEXP, SEXP) { return unavailable(); }
 extern "C" SEXP glazelite_read_ndjson(SEXP, SEXP, SEXP, SEXP, SEXP) { return unavailable(); }
-extern "C" SEXP glazelite_read_json(SEXP, SEXP, SEXP, SEXP, SEXP) { return unavailable(); }
+extern "C" SEXP glazelite_read_json(SEXP, SEXP, SEXP, SEXP, SEXP, SEXP) { return unavailable(); }
 extern "C" SEXP glazelite_from_toml(SEXP, SEXP, SEXP, SEXP, SEXP) { return unavailable(); }
 extern "C" SEXP glazelite_read_toml(SEXP, SEXP, SEXP, SEXP, SEXP) { return unavailable(); }
 extern "C" SEXP glazelite_to_toml(SEXP, SEXP, SEXP) { return unavailable(); }

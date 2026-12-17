@@ -12,6 +12,10 @@
 #'   (NDJSON) in batches.
 #' * [prettify()], [minify()] and [validate()] reformat and check JSON text,
 #'   and [unbox()] marks single values that are written as scalars.
+#' * [serializeJSON()] and [unserializeJSON()] store R objects with all
+#'   their attributes as JSON, [base64_enc()] and its relatives encode binary
+#'   data, and [as_gzjson_raw()] and its relatives compress JSON, all as in
+#'   jsonlite.
 #' * [fromTOML()], [toTOML()], [fromYAML()] and [toYAML()] read and write
 #'   TOML and YAML text with the same rules, and [readTOML()], [writeTOML()],
 #'   [readYAML()] and [writeYAML()] work on files.

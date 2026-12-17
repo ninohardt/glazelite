@@ -25,7 +25,7 @@ parse1 <- function(s, f) fromJSON_text(s, simplifyVector = f[1], simplifyDataFra
 # fromJSON() treats a string that names an existing file as a path, so call
 # the parser for text directly.
 fromJSON_text <- function(s, simplifyVector, simplifyDataFrame, simplifyMatrix, nestedDataFrame = TRUE) {
-  .Call(get("glazelite_from_json", asNamespace("glazelite")), s, simplifyVector, simplifyDataFrame, simplifyMatrix, nestedDataFrame)
+  .Call(get("glazelite_from_json", asNamespace("glazelite")), s, simplifyVector, simplifyDataFrame, simplifyMatrix, nestedDataFrame, FALSE)
 }
 
 # How records become a data frame, written in R. `u` is a document read
@@ -103,16 +103,40 @@ frames <- function(u, s, nested, objects = TRUE) {
   s
 }
 
+# Also intended (as in jsonlite): numbers beyond the range of a double are
+# read as Inf, -Inf or 0, and a UTF-8 byte-order mark at the start of the
+# text is skipped with a warning. 0.1.2 rejected both.
+starts_with_bom <- function(s) {
+  r <- charToRaw(s)
+  length(r) >= 3L && identical(r[1:3], as.raw(c(0xef, 0xbb, 0xbf)))
+}
+beyond_double <- function(s) {
+  tokens <- tryCatch(regmatches(s, gregexpr("-?(0|[1-9][0-9]*)(\\.[0-9]+)?([eE][+-]?[0-9]+)?", s,
+                                            useBytes = TRUE))[[1]],
+                     error = function(e) character())
+  any(vapply(tokens, function(t) {
+    v <- suppressWarnings(as.numeric(t))
+    !is.na(v) && (is.infinite(v) || (v == 0 && grepl("[1-9]", sub("[eE].*", "", t))))
+  }, NA))
+}
+newly_accepted <- function(s) starts_with_bom(s) || beyond_double(s)
+quiet_bom <- function(expr) withCallingHandlers(expr, warning = function(w) {
+  if (identical(conditionMessage(w), "JSON string contains (illegal) UTF8 byte-order-mark!"))
+    invokeRestart("muffleWarning")
+})
+
 for (j in seq_along(reader$flags)) {
   f <- reader$flags[[j]]
   for (i in seq_along(reader$inputs)) {
     expected <- reader$results[[j]][[i]]
-    actual <- try1(parse1(reader$inputs[i], f))
-    if (failed(expected) != failed(actual)) {
+    actual <- try1(quiet_bom(parse1(reader$inputs[i], f)))
+    if (failed(expected) && !failed(actual) && newly_accepted(reader$inputs[i])) {
+      next
+    } else if (failed(expected) != failed(actual)) {
       note(if (failed(actual)) "reader now rejects" else "reader now accepts", reader$inputs[i])
     } else if (failed(actual) || !f[2]) {
       if (!identical(actual, expected)) note("reader result changed", reader$inputs[i])
-      if (!identical(try1(fromJSON_text(reader$inputs[i], f[1], f[2], f[3], nestedDataFrame = FALSE)), expected))
+      if (!identical(try1(quiet_bom(fromJSON_text(reader$inputs[i], f[1], f[2], f[3], nestedDataFrame = FALSE))), expected))
         note("nestedDataFrame matters without a data frame", reader$inputs[i])
     } else {
       u <- parse1(reader$inputs[i], c(FALSE, FALSE, FALSE))
@@ -130,6 +154,9 @@ for (j in seq_along(reader$flags)) {
 for (i in seq_along(reader$inputs)) {
   s <- reader$inputs[i]
   parses <- !failed(reader$results[[2]][[i]])
+  # validate() rejects a byte-order mark, as jsonlite's does.
+  if (!parses && newly_accepted(s))
+    parses <- !starts_with_bom(s) && !failed(try1(parse1(s, reader$flags[[2]])))
   if (!isTRUE(as.logical(validate(s)) == parses) && !grepl("\\u0000", s, fixed = TRUE)) note("validate() disagrees with fromJSON()", s)
 }
 
@@ -170,11 +197,38 @@ for (j in seq_along(ndjson$flags)) {
 }
 
 # Writer: every object with every set of options must give the same text.
+# The one intended change: where names repeat in a list or data frame, the
+# keys are made unique as jsonlite does ("a", "a.1"). For such objects the
+# text must be the same apart from the keys, and the keys are those that
+# make.unique() gives (tests/parity-writer.R checks them against jsonlite).
+repeats_names <- function(x) {
+  if (!is.list(x)) return(FALSE)
+  nm <- names(x)
+  if (!is.null(nm)) {
+    nm[is.na(nm) | nm == ""] <- as.character(seq_along(nm))[is.na(nm) | nm == ""]
+    if (anyDuplicated(nm)) return(TRUE)
+  }
+  any(vapply(x, repeats_names, NA))
+}
+without_keys <- function(s) gsub('"(?:[^"\\\\]|\\\\.)*"(\\s*):', '"\\1:', s, perl = TRUE)
 writer <- fixture$writer
 for (j in seq_along(writer$options)) {
   for (i in seq_along(writer$objects)) {
     expected <- writer$results[[j]][[i]]
+    # Also intended: as in jsonlite, character row names that are all digits
+    # are not written without rownames = TRUE, and that holds for the empty
+    # row names of a data frame without rows.
+    obj <- writer$objects[[i]]
+    if (is.data.frame(obj) && nrow(obj) == 0L && is.character(attr(obj, "row.names")) &&
+        !isTRUE(writer$options[[j]]$rownames) && !failed(expected)) {
+      expected <- sub(',"_row":[]', "", expected, fixed = TRUE)
+    }
     actual <- try1(as.character(do.call(toJSON, c(list(writer$objects[[i]]), writer$options[[j]]))))
+    if (!identical(actual, expected) && !failed(actual) && !failed(expected) &&
+        repeats_names(writer$objects[[i]]) &&
+        identical(without_keys(actual), without_keys(expected))) {
+      next
+    }
     if (!identical(actual, expected)) {
       note(sprintf("toJSON() output changed (options %s)", brief(deparse(writer$options[[j]]))),
            if (failed(expected)) "an input that used to fail" else expected)

@@ -15,6 +15,7 @@
 #include <climits>
 #include <cmath>
 #include <cstdint>
+#include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <fstream>
@@ -24,6 +25,7 @@
 #include <string>
 #include <string_view>
 #include <unordered_map>
+#include <unordered_set>
 #include <vector>
 
 namespace {
@@ -437,16 +439,183 @@ class raw_vec {
   size_t cap_ = 0;
 };
 
+// The warnings that jsonlite gives for a "_row" field (see row_field_names()).
+// R warnings must wait until glazelite::guarded() has returned, so the parser
+// only notes them here; read_guarded() gives them.
+struct row_field_warnings {
+  bool coerced = false;
+  bool duplicated = false;
+};
+row_field_warnings row_warnings;
+
+// A whole number as R's as.character() writes an integer.
+SEXP int_charsxp(int v) {
+  char buf[16];
+  std::snprintf(buf, sizeof buf, "%d", v);
+  return Rf_mkChar(buf);
+}
+
+// `x`, a character vector, as make.unique(x) returns it: the second and
+// later occurrences of a name get ".1", ".2", ... appended, skipping names
+// that are in use. `x` must be protected; the result is not.
+SEXP make_unique_names(SEXP x) {
+  const R_xlen_t n = XLENGTH(x);
+  SEXP out = PROTECT(Rf_allocVector(STRSXP, n));
+  std::unordered_set<std::string> used;
+  std::unordered_map<std::string, int> next;  // the first count to try
+  used.reserve(static_cast<size_t>(n) * 2);
+  for (R_xlen_t i = 0; i < n; ++i) used.emplace(CHAR(STRING_ELT(x, i)));
+  std::unordered_set<std::string> seen;
+  for (R_xlen_t i = 0; i < n; ++i) {
+    SEXP s = STRING_ELT(x, i);
+    std::string name(CHAR(s));
+    if (seen.insert(name).second) {
+      SET_STRING_ELT(out, i, s);
+      continue;
+    }
+    int& cnt = next.try_emplace(name, 1).first->second;
+    std::string candidate;
+    for (;; ++cnt) {
+      candidate = name + "." + std::to_string(cnt);
+      if (used.find(candidate) == used.end()) break;
+    }
+    ++cnt;
+    used.insert(candidate);
+    SET_STRING_ELT(out, i, Rf_mkCharLenCE(candidate.data(), static_cast<int>(candidate.size()), CE_UTF8));
+  }
+  UNPROTECT(1);
+  return out;
+}
+
+// The row names that jsonlite makes of a "_row" column `rn` of a data frame
+// with `n` rows: doubles are truncated to integers (NA outside R's integer
+// range); missing values become "NA_1", "NA_2", ...; duplicated names are
+// made unique for strings and replaced by 1, 2, ... otherwise, with a
+// warning; logical values become strings. `rn` must be protected; the
+// result is not.
+SEXP row_field_names(SEXP rn, R_xlen_t n) {
+  int nprot = 0;
+  SEXP v = rn;
+  if (TYPEOF(v) == REALSXP) {
+    v = PROTECT(Rf_allocVector(INTSXP, n));
+    ++nprot;
+    const double* d = REAL(rn);
+    int* o = INTEGER(v);
+    for (R_xlen_t i = 0; i < n; ++i) {
+      const double x = d[i];
+      if (ISNAN(x)) {
+        o[i] = NA_INTEGER;
+      } else if (x >= 2147483648.0 || x <= -2147483648.0) {
+        o[i] = NA_INTEGER;
+        row_warnings.coerced = true;
+      } else {
+        o[i] = static_cast<int>(x);
+      }
+    }
+  }
+  const bool is_str = TYPEOF(v) == STRSXP;
+  R_xlen_t missing = 0;
+  for (R_xlen_t i = 0; i < n; ++i) {
+    if (is_str ? STRING_ELT(v, i) == NA_STRING
+               : (TYPEOF(v) == INTSXP ? INTEGER(v)[i] == NA_INTEGER : LOGICAL(v)[i] == NA_LOGICAL)) {
+      ++missing;
+    }
+  }
+  if (missing) {
+    // jsonlite replaces missing values in the vector, which makes numbers
+    // and logical values strings.
+    SEXP s = PROTECT(Rf_allocVector(STRSXP, n));
+    ++nprot;
+    R_xlen_t k = 0;
+    for (R_xlen_t i = 0; i < n; ++i) {
+      SEXP el;
+      if (is_str) {
+        el = STRING_ELT(v, i);
+      } else if (TYPEOF(v) == INTSXP) {
+        el = INTEGER(v)[i] == NA_INTEGER ? NA_STRING : int_charsxp(INTEGER(v)[i]);
+      } else {
+        const int b = LOGICAL(v)[i];
+        el = b == NA_LOGICAL ? NA_STRING : Rf_mkChar(b ? "TRUE" : "FALSE");
+      }
+      if (el == NA_STRING) {
+        const std::string name = "NA_" + std::to_string(++k);
+        el = Rf_mkChar(name.c_str());
+      }
+      SET_STRING_ELT(s, i, el);
+    }
+    v = s;
+  }
+  bool dup = false;
+  if (TYPEOF(v) == STRSXP) {
+    std::unordered_set<std::string_view> seen;
+    seen.reserve(static_cast<size_t>(n) * 2);
+    for (R_xlen_t i = 0; i < n && !dup; ++i) {
+      SEXP el = STRING_ELT(v, i);
+      dup = !seen.emplace(CHAR(el), static_cast<size_t>(LENGTH(el))).second;
+    }
+    if (dup) {
+      v = PROTECT(make_unique_names(v));
+      ++nprot;
+    }
+  } else {
+    // Integers or logical values without missing ones.
+    const int* values = TYPEOF(v) == INTSXP ? INTEGER(v) : LOGICAL(v);
+    std::unordered_set<int> seen;
+    seen.reserve(static_cast<size_t>(n) * 2);
+    for (R_xlen_t i = 0; i < n && !dup; ++i) dup = !seen.insert(values[i]).second;
+    if (dup) {
+      // seq_len(n), as jsonlite sets it.
+      v = PROTECT(Rf_allocVector(INTSXP, n));
+      ++nprot;
+      for (R_xlen_t i = 0; i < n; ++i) INTEGER(v)[i] = static_cast<int>(i + 1);
+    } else if (TYPEOF(v) == LGLSXP) {
+      // row.names<- makes logical values strings.
+      SEXP s = PROTECT(Rf_allocVector(STRSXP, n));
+      ++nprot;
+      for (R_xlen_t i = 0; i < n; ++i) SET_STRING_ELT(s, i, Rf_mkChar(values[i] ? "TRUE" : "FALSE"));
+      v = s;
+    }
+  }
+  if (dup) row_warnings.duplicated = true;
+  UNPROTECT(nprot);
+  return v;
+}
+
+// Runs `f` as glazelite::guarded() does and then gives the warnings that the
+// parser noted for "_row" fields.
+template <class F>
+SEXP read_guarded(F&& f) {
+  row_warnings = row_field_warnings();
+  SEXP out = glazelite::guarded(std::forward<F>(f));
+  if (row_warnings.coerced || row_warnings.duplicated) [[unlikely]] {
+    const row_field_warnings noted = row_warnings;
+    row_warnings = row_field_warnings();
+    PROTECT(out);
+    if (noted.coerced) Rf_warning("%s", "NAs introduced by coercion to integer range");
+    if (noted.duplicated)
+      Rf_warning("%s", "Duplicate names in \"_row\" field. Data frames must have unique row names.");
+    UNPROTECT(1);
+  }
+  return out;
+}
+
 // Zero-DOM single-pass JSON parser writing directly into R objects, built on
 // Glaze's fast_float, UTF-8 validation, and Unicode escape primitives.
 class direct_parser {
  public:
+  // As in jsonlite, simplify_data_frame works without simplify_vector: the
+  // columns of a data frame are then simplified as if simplify_vector were
+  // set (see frame_scope), and the values outside data frames are not.
+  // `bigint_as_char`: integers beyond +-2^53 that fit a 64-bit integer are
+  // read as their text, as jsonlite's bigint_as_char = TRUE does.
   direct_parser(bool simplify_vector, bool simplify_data_frame, bool simplify_matrix,
-                bool nested_data_frame)
+                bool nested_data_frame, bool bigint_as_char = false)
       : vector_(simplify_vector),
-        frame_(simplify_vector && simplify_data_frame),
+        frame_(simplify_data_frame),
         matrix_(simplify_vector && simplify_matrix),
-        nested_frame_(nested_data_frame) {
+        matrix_req_(simplify_matrix),
+        nested_frame_(nested_data_frame),
+        bigint_(bigint_as_char) {
     // After the members that protect something, and released before them.
     PROTECT_WITH_INDEX(memo_vals_ = R_NilValue, &memo_idx_);
   }
@@ -546,6 +715,10 @@ class direct_parser {
   // inf and nan when they hand a document over as JSON text (see
   // glaze_toml.cpp and glaze_yaml.cpp).
   void allow_nonfinite() { nonfinite_ = true; }
+  // Keeps a "_row" field of records as a column instead of making it the row
+  // names, as the TOML and YAML readers did before jsonlite's rule was
+  // adopted for JSON.
+  void keep_row_field() { row_names_ = false; }
   // Number of records in the buffer that parse_ndjson_buffer() last split.
   size_t records_seen() const { return records_seen_; }
 
@@ -619,15 +792,99 @@ class direct_parser {
   bool vector_;
   bool frame_;
   bool matrix_;
+  // simplifyMatrix as given, for the values inside data frames.
+  bool matrix_req_;
   // Whether a field of objects becomes a data frame column. If not, it is a
   // list column with one named list per record.
   bool nested_frame_;
+  bool bigint_;
+
+  // Inside a data frame, values are simplified as jsonlite simplifies the
+  // columns of one: with simplifyVector on and simplifyMatrix as given. The
+  // flags are restored however the data frame attempt ends.
+  struct frame_scope {
+    direct_parser& p;
+    const bool vector;
+    const bool matrix;
+    explicit frame_scope(direct_parser& parser)
+        : p(parser), vector(parser.vector_), matrix(parser.matrix_) {
+      p.vector_ = true;
+      p.matrix_ = p.matrix_req_;
+    }
+    frame_scope(const frame_scope&) = delete;
+    frame_scope& operator=(const frame_scope&) = delete;
+    ~frame_scope() {
+      p.vector_ = vector;
+      p.matrix_ = matrix;
+    }
+  };
+
+  // Integers read as text under bigint_as_char, by their position in the
+  // vector, column or matrix being built. The text points into the input,
+  // which outlives the parse.
+  using big_list = std::vector<std::pair<R_xlen_t, std::string_view>>;
+  // For parse_atomic_array(), which does not recurse.
+  big_list big_atomic_;
+
+  static constexpr double kBigintLimit = 9007199254740992.0;  // 2^53
+
+  // Whether the number [start, stop), read as the double `dv`, is one that
+  // jsonlite's bigint_as_char returns as text: written without fraction or
+  // exponent, beyond +-2^53, and within the range of a signed 64-bit
+  // integer (-2^63 itself is not, as in jsonlite's YAJL).
+  static GLZ_NO_INLINE bool bigint_text(const char* start, const char* stop, double dv) noexcept {
+    if (!(dv >= kBigintLimit || dv <= -kBigintLimit)) return false;
+    const char* p = start;
+    if (p < stop && *p == '-') ++p;
+    const size_t digits = static_cast<size_t>(stop - p);
+    if (digits < 16 || digits > 19) return false;
+    uint64_t v = 0;
+    for (; p < stop; ++p) {
+      const unsigned d = static_cast<unsigned char>(*p - '0');
+      if (d > 9) return false;
+      v = v * 10 + d;
+    }
+    return v > 9007199254740992ULL && v <= 9223372036854775807ULL;
+  }
+
+  // `x`, a double vector that nothing protects yet, as the character vector
+  // that jsonlite gives for numbers next to integers read as text: whole
+  // numbers in R's integer range as integers, other numbers as R's
+  // as.character() writes doubles, and the integers in `bigs` as their text.
+  // `pos` maps a position in `bigs` to one in `x`. (A whole number written
+  // with a fraction or exponent, such as 1e5 or 100000.0, is a double in
+  // jsonlite and may be written as "1e+05" there.)
+  template <class Pos>
+  static SEXP bigs_to_strings(SEXP x, const big_list& bigs, Pos pos) {
+    PROTECT(x);
+    SEXP out = PROTECT(Rf_coerceVector(x, STRSXP));
+    const double* values = REAL(x);
+    const R_xlen_t n = XLENGTH(x);
+    for (R_xlen_t i = 0; i < n; ++i) {
+      const double v = values[i];
+      if (!ISNAN(v) && v == std::trunc(v) && std::fabs(v) <= static_cast<double>(INT_MAX)) {
+        char text[16];
+        const int len = std::snprintf(text, sizeof(text), "%d", static_cast<int>(v));
+        SET_STRING_ELT(out, i, Rf_mkCharLenCE(text, len, CE_UTF8));
+      }
+    }
+    for (const auto& b : bigs) {
+      SET_STRING_ELT(out, pos(b.first),
+                     Rf_mkCharLenCE(b.second.data(), static_cast<int>(b.second.size()), CE_UTF8));
+    }
+    UNPROTECT(2);
+    return out;
+  }
+  static SEXP bigs_to_strings(SEXP x, const big_list& bigs) {
+    return bigs_to_strings(x, bigs, [](R_xlen_t i) { return i; });
+  }
   const char* it_ = nullptr;
   const char* end_ = nullptr;
   size_t ticks_ = 0;
   size_t record_base_ = 0;
   size_t records_seen_ = 0;
   bool nonfinite_ = false;
+  bool row_names_ = true;
   std::string str_buf_;
   raw_vec<int> tmp_ints_;
   raw_vec<double> tmp_reals_;
@@ -644,9 +901,12 @@ class direct_parser {
   // results. The enclosing array may be read again as well, and without this
   // every level of such nesting doubled the work: 22 levels took seconds.
   // The keys point into the input, which outlives the parser.
+  // `vector`: simplifyVector when the result was made. A result made inside a
+  // data frame, where it is on, is not reused outside one where it is off.
   struct memo_entry {
     const char* end;
     R_xlen_t slot;
+    bool vector;
   };
   std::unordered_map<const char*, memo_entry> memo_;
   SEXP memo_vals_ = R_NilValue;
@@ -663,7 +923,7 @@ class direct_parser {
   };
 
   GLZ_NO_INLINE void memo_store(const char* array_start, SEXP value) {
-    if (!memo_.try_emplace(array_start, memo_entry{it_, memo_n_}).second) return;
+    if (!memo_.try_emplace(array_start, memo_entry{it_, memo_n_, vector_}).second) return;
     PROTECT(value);
     if (memo_vals_ == R_NilValue) {
       REPROTECT(memo_vals_ = Rf_allocVector(VECSXP, 16), memo_idx_);
@@ -855,9 +1115,29 @@ class direct_parser {
   // All inputs (R CHARSXP, std::string file buffer) are NUL-terminated at end_.
   GLZ_ALWAYS_INLINE bool parse_double_fast(double& out) noexcept {
     const auto res = glz::from_chars<true>(it_, end_, out);
-    if (res.ec != std::errc{} || res.ptr > end_) [[unlikely]] return parse_nonfinite(it_, end_, out);
+    if (res.ec != std::errc{} || res.ptr > end_) [[unlikely]] return number_slow(it_, end_, out);
     it_ = res.ptr;
     return true;
+  }
+
+  // The path for a number that fast_float rejected, kept out of the fast
+  // paths. It is either a valid JSON number beyond the range of a double,
+  // such as 1e400 or 1e-400, for which fast_float sets the value to what
+  // strtod() gives (an infinity or zero) and `ptr` past the number, as
+  // jsonlite reads it; or a token of allow_nonfinite(). Moves `p` past it.
+  // With `big`, an integer beyond the range is noted as for bigint_as_char,
+  // at index `index` of the vector being read.
+  [[gnu::cold]] GLZ_NO_INLINE bool number_slow(const char*& p, const char* e, double& out,
+                                 bool big = false, R_xlen_t index = 0) {
+    const auto res = glz::from_chars<true>(p, e, out);
+    if (res.ec == std::errc::result_out_of_range && res.ptr <= e) {
+      if (big && bigint_text(p, res.ptr, out)) {
+        big_atomic_.emplace_back(index, std::string_view(p, static_cast<size_t>(res.ptr - p)));
+      }
+      p = res.ptr;
+      return true;
+    }
+    return parse_nonfinite(p, e, out);
   }
 
   // The tokens of allow_nonfinite(). They begin like a negative number, so
@@ -975,9 +1255,16 @@ class direct_parser {
       case '5': case '6': case '7': case '8': case '9': {
         int iv = 0;
         double dv = 0.0;
+        const char* const start = it_;
         const num_status st = parse_number(iv, dv);
         if (st == num_status::integer) return Rf_ScalarInteger(iv);
-        if (st == num_status::real) return Rf_ScalarReal(dv);
+        if (st == num_status::real) {
+          if (bigint_ && bigint_text(start, it_, dv)) [[unlikely]] {
+            return Rf_ScalarString(
+                Rf_mkCharLenCE(start, static_cast<int>(it_ - start), CE_UTF8));
+          }
+          return Rf_ScalarReal(dv);
+        }
         syntax_error();
       }
       default:
@@ -1090,13 +1377,14 @@ class direct_parser {
       return Rf_allocVector(VECSXP, 0);
     }
 
-    if (vector_) {
+    if (vector_ || frame_) {
       SEXP specialized = R_NilValue;
       const char first = *it_;
       if (first == '{') {
         if (frame_) {
           if (!memo_.empty()) [[unlikely]] {
-            if (const auto hit = memo_.find(array_start); hit != memo_.end()) {
+            if (const auto hit = memo_.find(array_start);
+                hit != memo_.end() && hit->second.vector == vector_) {
               it_ = hit->second.end;
               return VECTOR_ELT(memo_vals_, hit->second.slot);
             }
@@ -1108,7 +1396,7 @@ class direct_parser {
         }
       } else if (first == '[') {
         if (matrix_) specialized = parse_matrix(array_start, depth);
-      } else {
+      } else if (vector_) {
         specialized = parse_atomic_array(array_start, depth);
       }
       if (specialized != R_NilValue) return specialized;
@@ -1151,6 +1439,8 @@ class direct_parser {
     raw_vec<double>& reals = tmp_reals_;
     ints.clear();
     reals.clear();
+    const bool big = bigint_;
+    if (big) big_atomic_.clear();
     // The top-level array is built in place at its estimated size; nested
     // arrays collect their strings in tmp_strs_ and copy them out at the end.
     std::unique_ptr<protected_str_vec> own_strs;
@@ -1173,6 +1463,7 @@ class direct_parser {
       } else if (c == '-' || (c >= '0' && c <= '9')) {
         int iv = 0;
         double dv = 0.0;
+        const char* const start = it_;
         const num_status st = parse_number(iv, dv);
         if (st == num_status::err) return R_NilValue;
         if (st == num_status::integer) {
@@ -1184,6 +1475,10 @@ class direct_parser {
           m = mode::real;
           if (reals.capacity() < top_hint) reals.reserve(std::max<size_t>(top_hint, null_count + 1));
           reals.assign(null_count, NA_REAL);
+          if (big && bigint_text(start, it_, dv)) [[unlikely]] {
+            big_atomic_.emplace_back(static_cast<R_xlen_t>(reals.size()),
+                                     std::string_view(start, static_cast<size_t>(it_ - start)));
+          }
           reals.push_back(dv);
         }
         break;
@@ -1268,6 +1563,7 @@ class direct_parser {
             ints.push_back(iv);
           } else if (st == num_status::real) {
             double dv = 0.0;
+            const char* const start = it_;
             const num_status st2 = parse_number(iv, dv);
             if (st2 == num_status::integer) {
               ints.push_back(iv);
@@ -1282,6 +1578,10 @@ class direct_parser {
                 rp[i] = ip[i] == NA_INTEGER ? NA_REAL : static_cast<double>(ip[i]);
               reals.set_size(n_int);
               ints.clear();
+              if (big && bigint_text(start, it_, dv)) [[unlikely]] {
+                big_atomic_.emplace_back(static_cast<R_xlen_t>(n_int),
+                                         std::string_view(start, static_cast<size_t>(it_ - start)));
+              }
               reals.push_back(dv);
               cont = next_elem();
               if (cont < 0) return R_NilValue;
@@ -1332,8 +1632,12 @@ class direct_parser {
           double dv = 0.0;
           const auto res = glz::from_chars<true>(p, e, dv);
           if (res.ec != std::errc{} || res.ptr > e) [[unlikely]] {
-            if (!parse_nonfinite(p, e, dv)) { it_ = p; return R_NilValue; }
+            if (!number_slow(p, e, dv, big, static_cast<R_xlen_t>(count))) { it_ = p; return R_NilValue; }
           } else {
+            if (big && bigint_text(p, res.ptr, dv)) [[unlikely]] {
+              big_atomic_.emplace_back(static_cast<R_xlen_t>(count),
+                                       std::string_view(p, static_cast<size_t>(res.ptr - p)));
+            }
             p = res.ptr;
           }
           dst[count++] = dv;
@@ -1424,6 +1728,7 @@ class direct_parser {
         const R_xlen_t n = static_cast<R_xlen_t>(reals.size());
         SEXP out = Rf_allocVector(REALSXP, n);
         if (n) std::memcpy(REAL(out), reals.data(), static_cast<size_t>(n) * sizeof(double));
+        if (big && !big_atomic_.empty()) [[unlikely]] return bigs_to_strings(out, big_atomic_);
         return out;
       }
       case mode::lgl: {
@@ -1522,6 +1827,9 @@ class direct_parser {
     R_xlen_t list_cap = 0;
     df_builder* sub = nullptr;  // owned by the builder this column belongs to
     R_xlen_t last_row = -1;
+    // The rows of a column of doubles that hold an integer read as text
+    // (bigint_as_char); the column becomes a character vector.
+    big_list bigs;
   };
 
   struct df_builder {
@@ -1700,6 +2008,8 @@ class direct_parser {
         c.reals.push_back(val);
         c.last_row = row;
       } else if (c.last_row == row) {
+        // A repeated key: its earlier value may have been read as text.
+        if (!c.bigs.empty() && c.bigs.back().first == row) c.bigs.pop_back();
         c.reals[static_cast<size_t>(row)] = val;
       } else {
         c.reals.resize(static_cast<size_t>(row), NA_REAL);
@@ -1739,6 +2049,7 @@ class direct_parser {
     // are read a second time, with this column as a list from the start.
     void reals_to_list(df_col& c) {
       std::vector<double>().swap(c.reals);
+      c.bigs.clear();
       c.scalars = scalar_class::number;
       c.force_list = true;
       c.k = col_kind::list;
@@ -1811,6 +2122,7 @@ class direct_parser {
       for (df_col& c : cols) {
         c.ints.clear();
         c.reals.clear();
+        c.bigs.clear();
         c.last_row = -1;
         c.scalars = scalar_class::none;
         for (R_xlen_t i = 0; i < c.list_cap; ++i) SET_VECTOR_ELT(c.list_vec, i, R_NilValue);
@@ -1834,12 +2146,19 @@ class direct_parser {
       write_real(c, row, val);
     }
 
-    SEXP finalize(R_xlen_t nrows, charsxp_cache& cache) {
+    // `row_names`: a "_row" field of scalars becomes the row names, as in
+    // jsonlite (see row_field_names()).
+    SEXP finalize(R_xlen_t nrows, charsxp_cache& cache, bool row_names) {
       const size_t ncol = cols.size();
       SEXP out = PROTECT(Rf_allocVector(VECSXP, static_cast<R_xlen_t>(ncol)));
       SEXP names = PROTECT(Rf_allocVector(STRSXP, static_cast<R_xlen_t>(ncol)));
+      R_xlen_t row_col = -1;
       for (size_t j = 0; j < ncol; ++j) {
         df_col& c = cols[j];
+        if (row_names && c.key.size() == 4 && std::memcmp(c.key.data(), "_row", 4) == 0 &&
+            c.k != col_kind::list && c.k != col_kind::frame) [[unlikely]] {
+          row_col = static_cast<R_xlen_t>(j);
+        }
         SET_STRING_ELT(names, static_cast<R_xlen_t>(j),
                        cache.intern(c.key.data(), c.key.size()));
         SEXP vec = R_NilValue;
@@ -1858,6 +2177,7 @@ class direct_parser {
             const size_t have = c.reals.size();
             if (have) std::memcpy(dst, c.reals.data(), have * sizeof(double));
             for (R_xlen_t k = static_cast<R_xlen_t>(have); k < nrows; ++k) dst[k] = NA_REAL;
+            if (!c.bigs.empty()) [[unlikely]] vec = bigs_to_strings(vec, c.bigs);
             break;
           }
           case col_kind::lgl: {
@@ -1895,7 +2215,7 @@ class direct_parser {
             break;
           }
           case col_kind::frame: {
-            vec = c.sub->finalize(nrows, cache);
+            vec = c.sub->finalize(nrows, cache, row_names);
             break;
           }
         }
@@ -1907,14 +2227,39 @@ class direct_parser {
           c.list_cap = 0;
         }
       }
+      if (row_col >= 0) [[unlikely]] return finalize_with_row_names(out, names, row_col, nrows);
       Rf_setAttrib(out, R_NamesSymbol, names);
-      SEXP row_names = PROTECT(Rf_allocVector(INTSXP, 2));
-      INTEGER(row_names)[0] = NA_INTEGER;
-      INTEGER(row_names)[1] = -static_cast<int>(nrows);
-      Rf_setAttrib(out, R_RowNamesSymbol, row_names);
+      SEXP rn = PROTECT(Rf_allocVector(INTSXP, 2));
+      INTEGER(rn)[0] = NA_INTEGER;
+      INTEGER(rn)[1] = -static_cast<int>(nrows);
+      Rf_setAttrib(out, R_RowNamesSymbol, rn);
       SEXP cls = PROTECT(Rf_mkString("data.frame"));
       Rf_setAttrib(out, R_ClassSymbol, cls);
       UNPROTECT(4);
+      return out;
+    }
+
+    // The data frame of the columns `cols` (protected, as are their `names`,
+    // which the caller protected last) without column `row_col`, whose
+    // values become the row names. Unprotects the two.
+    static GLZ_NO_INLINE SEXP finalize_with_row_names(SEXP cols, SEXP names, R_xlen_t row_col,
+                                                      R_xlen_t nrows) {
+      const R_xlen_t ncol = XLENGTH(cols);
+      SEXP out = PROTECT(Rf_allocVector(VECSXP, ncol - 1));
+      SEXP kept = PROTECT(Rf_allocVector(STRSXP, ncol - 1));
+      for (R_xlen_t j = 0, k = 0; j < ncol; ++j) {
+        if (j == row_col) continue;
+        SET_VECTOR_ELT(out, k, VECTOR_ELT(cols, j));
+        SET_STRING_ELT(kept, k, STRING_ELT(names, j));
+        ++k;
+      }
+      Rf_setAttrib(out, R_NamesSymbol, kept);
+      SEXP rn = PROTECT(row_field_names(VECTOR_ELT(cols, row_col), nrows));
+      // R stores the row names 1, ..., n in their compact form.
+      Rf_setAttrib(out, R_RowNamesSymbol, rn);
+      SEXP cls = PROTECT(Rf_mkString("data.frame"));
+      Rf_setAttrib(out, R_ClassSymbol, cls);
+      UNPROTECT(6);
       return out;
     }
   };
@@ -1926,6 +2271,14 @@ class direct_parser {
   // array of numbers took a tenth longer.
   GLZ_NO_INLINE bool parse_df_nested(df_builder& sub, R_xlen_t row, unsigned rec_depth) {
     return parse_df_row(sub, row, rec_depth);
+  }
+
+  // Under bigint_as_char: the number [start, it_) just written to row `row`
+  // of the column of doubles `c` as `dv`.
+  GLZ_NO_INLINE void note_big(df_col& c, R_xlen_t row, const char* start, double dv) {
+    if (bigint_text(start, it_, dv)) {
+      c.bigs.emplace_back(row, std::string_view(start, static_cast<size_t>(it_ - start)));
+    }
   }
 
   // A value for a list column or for a column of objects. Returns false when
@@ -2113,10 +2466,12 @@ class direct_parser {
           return false;
         }
       } else if (vc == '-' || (vc >= '0' && vc <= '9')) {
+        const char* const start = it_;
         if (c.k == col_kind::real) [[likely]] {
           double dv = 0.0;
           if (!parse_double_fast(dv)) return false;
           df.write_real(c, row, dv);
+          if (bigint_) [[unlikely]] note_big(c, row, start, dv);
         } else if (c.k == col_kind::integer) {
           int iv = 0;
           const num_status st = try_parse_int(iv);
@@ -2125,9 +2480,14 @@ class direct_parser {
           } else if (st == num_status::real) {
             double dv = 0.0;
             const num_status st2 = parse_number(iv, dv);
-            if (st2 == num_status::integer) df.write_int(c, row, iv);
-            else if (st2 == num_status::real) df.promote_int_to_real(c, row, dv);
-            else return false;
+            if (st2 == num_status::integer) {
+              df.write_int(c, row, iv);
+            } else if (st2 == num_status::real) {
+              df.promote_int_to_real(c, row, dv);
+              if (bigint_) [[unlikely]] note_big(c, row, start, dv);
+            } else {
+              return false;
+            }
           } else {
             return false;
           }
@@ -2145,6 +2505,7 @@ class direct_parser {
             c.last_row = -1;
             c.reals.reserve(df_builder::kInitialRows);
             df.write_real(c, row, dv);
+            if (bigint_) [[unlikely]] note_big(c, row, start, dv);
           } else {
             return false;
           }
@@ -2194,6 +2555,7 @@ class direct_parser {
     if (rec_depth > 1000) return R_NilValue;
     df_builder df;
     const df_attempt attempt(df_active_);
+    const frame_scope scope(*this);
     const char* const row0_start = it_;
     // One pass, unless a column of objects or of doubles turns out to be a
     // list column: then the records are read once more with it as a list.
@@ -2201,7 +2563,7 @@ class direct_parser {
       it_ = row0_start;
       const R_xlen_t nrows = parse_df_rows(df, array_start, depth, rec_depth);
       if (nrows == 0) return R_NilValue;
-      if (!df.needs_restart) return df.finalize(nrows, cache_);
+      if (!df.needs_restart) return df.finalize(nrows, cache_, row_names_);
       if (pass == 1) return R_NilValue;
       again = true;
       df.restart();
@@ -2261,6 +2623,7 @@ class direct_parser {
     if (recs.size() > static_cast<size_t>(INT_MAX)) return R_NilValue;
     df_builder df;
     const df_attempt attempt(df_active_);
+    const frame_scope scope(*this);
     const R_xlen_t nrows = static_cast<R_xlen_t>(recs.size());
     // A second pass for the same reason as in parse_data_frame().
     for (int pass = 0;; ++pass) {
@@ -2283,7 +2646,7 @@ class direct_parser {
         if (it_ != end_) return R_NilValue;
         tick();
       }
-      if (!df.needs_restart) return df.finalize(nrows, cache_);
+      if (!df.needs_restart) return df.finalize(nrows, cache_, row_names_);
       if (pass == 1) return R_NilValue;
       df.restart();
     }
@@ -2413,6 +2776,16 @@ class direct_parser {
     std::vector<int> ints;
     std::vector<double> reals;
     protected_str_vec strs;
+    // Under bigint_as_char, by position in the row-major order of reading.
+    big_list bigs;
+
+    // The number [start, p.it_), read as `dv`, is element `pos`.
+    void note_big(const direct_parser& p, size_t pos, const char* start, double dv) {
+      if (bigint_text(start, p.it_, dv)) {
+        bigs.emplace_back(static_cast<R_xlen_t>(pos),
+                          std::string_view(start, static_cast<size_t>(p.it_ - start)));
+      }
+    }
 
     bool push_scalar(direct_parser& p) {
       p.skip_ws();
@@ -2429,9 +2802,11 @@ class direct_parser {
         return true;
       }
       if (c == '-' || (c >= '0' && c <= '9')) {
+        const char* const start = p.it_;
         if (k == col_kind::real) [[likely]] {
           double dv = 0.0;
           if (!p.parse_double_fast(dv)) return false;
+          if (p.bigint_) [[unlikely]] note_big(p, count, start, dv);
           reals.push_back(dv);
           ++count;
           return true;
@@ -2457,6 +2832,7 @@ class direct_parser {
               ints.shrink_to_fit();
             }
             k = col_kind::real;
+            if (p.bigint_) [[unlikely]] note_big(p, count, start, dv);
             reals.push_back(dv);
           }
           ++count;
@@ -2554,7 +2930,9 @@ class direct_parser {
           if (it_ >= end_) return R_NilValue;
           if (*it_ == '-' || (*it_ >= '0' && *it_ <= '9')) [[likely]] {
             double dv = 0.0;
+            const char* const start = it_;
             if (!parse_double_fast(dv)) return R_NilValue;
+            if (bigint_) [[unlikely]] buf.note_big(*this, buf.count + c, start, dv);
             buf.reals.push_back(dv);
           } else if (*it_ == 'n') {
             if (end_ - it_ < 4 || std::memcmp(it_, "null", 4) != 0) return R_NilValue;
@@ -2616,6 +2994,14 @@ class direct_parser {
               }
             }
           }
+        }
+        if (!buf.bigs.empty()) [[unlikely]] {
+          const R_xlen_t nr = static_cast<R_xlen_t>(nrow);
+          const R_xlen_t nc = static_cast<R_xlen_t>(ncol);
+          SEXP strings = bigs_to_strings(out, buf.bigs,
+                                         [nr, nc](R_xlen_t i) { return (i % nc) * nr + i / nc; });
+          UNPROTECT(1);
+          out = PROTECT(strings);
         }
         break;
       }
@@ -2789,6 +3175,20 @@ class direct_parser {
           dst[r_pos] = buf.reals[static_cast<size_t>(i)];
           if (i + 1 < total) next_r_index(r_pos);
         }
+        if (!buf.bigs.empty()) [[unlikely]] {
+          // Element i of the row-major order of reading, in R's column-major one.
+          SEXP strings = bigs_to_strings(out, buf.bigs, [&dims, &strides](R_xlen_t i) {
+            R_xlen_t at = 0;
+            for (size_t d = dims.size(); d-- > 0;) {
+              const R_xlen_t extent = static_cast<R_xlen_t>(dims[d]);
+              at += (i % extent) * strides[d];
+              i /= extent;
+            }
+            return at;
+          });
+          UNPROTECT(1);
+          out = PROTECT(strings);
+        }
         break;
       }
       case col_kind::integer:
@@ -2889,7 +3289,10 @@ class strict_validator {
   bool skip_number() noexcept {
     double dummy = 0.0;
     const auto res = glz::from_chars<true>(it_, end_, dummy);
-    if (res.ec != std::errc{} || res.ptr > end_) return false;
+    // A number beyond the range of a double is valid JSON (see number_slow()).
+    if (res.ptr > end_ ||
+        (res.ec != std::errc{} && res.ec != std::errc::result_out_of_range))
+      return false;
     it_ = res.ptr;
     return true;
   }
@@ -3162,6 +3565,15 @@ bool is_pager(SEXP ptr) {
   return TYPEOF(ptr) == EXTPTRSXP && R_ExternalPtrTag(ptr) == Rf_install(kPagerTag);
 }
 
+// Tells R that a file is compressed and must be read through a connection.
+SEXP compressed_marker() {
+  SEXP marker = PROTECT(Rf_allocVector(VECSXP, 0));
+  SEXP cls = PROTECT(Rf_mkString("glazelite_compressed_file"));
+  Rf_setAttrib(marker, R_ClassSymbol, cls);
+  UNPROTECT(2);
+  return marker;
+}
+
 int positive_int(SEXP x, const char* name) {
   if (TYPEOF(x) != INTSXP || XLENGTH(x) != 1 || INTEGER(x)[0] < 1)
     throw std::runtime_error(std::string(name) + " must be a positive integer");
@@ -3176,23 +3588,49 @@ SEXP glazelite::read_generated_json(const std::string& json, bool simplify_vecto
                                     bool nested_data_frame) {
   direct_parser parser(simplify_vector, simplify_data_frame, simplify_matrix, nested_data_frame);
   parser.allow_nonfinite();
+  parser.keep_row_field();
   return parser.parse_document(json.data(), json.size());
 }
 
 // See glazelite.h.
 std::string glazelite::read_file(SEXP path) { return read_file_bytes(path, true); }
 
+// `txt` is one string, or a raw vector with the bytes of the text (read from
+// a connection), which is taken to be UTF-8.
 extern "C" SEXP glazelite_from_json(SEXP txt, SEXP simplify_vector,
                                     SEXP simplify_data_frame, SEXP simplify_matrix,
-                                    SEXP nested_data_frame) {
-  return glazelite::guarded([&]() -> SEXP {
-    const std::string_view input = json_view(txt);
-    direct_parser parser(flag(simplify_vector, "simplifyVector"),
-                         flag(simplify_data_frame, "simplifyDataFrame"),
-                         flag(simplify_matrix, "simplifyMatrix"),
-                         flag(nested_data_frame, "nestedDataFrame"));
+                                    SEXP nested_data_frame, SEXP bigint_as_char) {
+  bool bom = false;
+  SEXP result = read_guarded([&]() -> SEXP {
+    const bool sv = flag(simplify_vector, "simplifyVector");
+    const bool sdf = flag(simplify_data_frame, "simplifyDataFrame");
+    const bool sm = flag(simplify_matrix, "simplifyMatrix");
+    const bool ndf = flag(nested_data_frame, "nestedDataFrame");
+    const bool big = flag(bigint_as_char, "bigint_as_char");
+    if (TYPEOF(txt) == RAWSXP) {
+      // The number parser needs the text to end with a NUL byte.
+      const std::string content(reinterpret_cast<const char*>(RAW(txt)),
+                                static_cast<size_t>(XLENGTH(txt)));
+      direct_parser parser(sv, sdf, sm, ndf, big);
+      return parser.parse_document(content.data(), content.size());
+    }
+    std::string_view input = json_view(txt);
+    // jsonlite skips a UTF-8 byte-order mark at the start of a string, with a
+    // warning, which the caller gives.
+    if (input.size() >= 3 && std::memcmp(input.data(), "\xEF\xBB\xBF", 3) == 0) {
+      input.remove_prefix(3);
+      bom = true;
+    }
+    direct_parser parser(sv, sdf, sm, ndf, big);
     return parser.parse_document(input.data(), input.size());
   });
+  if (bom) {
+    // After the parser is gone: the warning may be turned into an error.
+    PROTECT(result);
+    Rf_warningcall(R_NilValue, "%s", "JSON string contains (illegal) UTF8 byte-order-mark!");
+    UNPROTECT(1);
+  }
+  return result;
 }
 
 // Parses one JSON document per element of `lines` and converts them as if
@@ -3203,7 +3641,7 @@ extern "C" SEXP glazelite_from_json(SEXP txt, SEXP simplify_vector,
 extern "C" SEXP glazelite_from_ndjson(SEXP lines, SEXP simplify_vector,
                                       SEXP simplify_data_frame, SEXP simplify_matrix,
                                       SEXP nested_data_frame, SEXP record_base) {
-  return glazelite::guarded([&]() -> SEXP {
+  return read_guarded([&]() -> SEXP {
     if (TYPEOF(lines) != STRSXP)
       throw std::runtime_error("lines must be a character vector");
     if (TYPEOF(record_base) != REALSXP || XLENGTH(record_base) != 1 ||
@@ -3218,39 +3656,54 @@ extern "C" SEXP glazelite_from_ndjson(SEXP lines, SEXP simplify_vector,
   });
 }
 
+// Returns a list of two: the parsed document, and whether the file started
+// with a UTF-8 byte-order mark, which is skipped (jsonlite warns about it).
+// For a compressed file, returns an object of class
+// "glazelite_compressed_file" instead, without reading the file: R reads it
+// through a connection, which decompresses it.
 extern "C" SEXP glazelite_read_json(SEXP path, SEXP simplify_vector,
                                     SEXP simplify_data_frame, SEXP simplify_matrix,
-                                    SEXP nested_data_frame) {
-  return glazelite::guarded([&]() -> SEXP {
+                                    SEXP nested_data_frame, SEXP bigint_as_char) {
+  return read_guarded([&]() -> SEXP {
     const bool sv = flag(simplify_vector, "simplifyVector");
     const bool sdf = flag(simplify_data_frame, "simplifyDataFrame");
     const bool sm = flag(simplify_matrix, "simplifyMatrix");
     const bool ndf = flag(nested_data_frame, "nestedDataFrame");
-    const std::string content = read_file_bytes(path);
-    direct_parser parser(sv, sdf, sm, ndf);
-    return parser.parse_document(content.data(), content.size());
+    const bool big = flag(bigint_as_char, "bigint_as_char");
+    bool compressed = false;
+    const std::string content = read_file_bytes(path, false, &compressed);
+    if (compressed) return compressed_marker();
+    const bool bom = content.size() >= 3 && std::memcmp(content.data(), "\xEF\xBB\xBF", 3) == 0;
+    const size_t skip = bom ? 3 : 0;
+    SEXP value = R_NilValue;
+    {
+      // The parser releases what it protects when it goes out of scope, so
+      // the result is protected only afterwards.
+      direct_parser parser(sv, sdf, sm, ndf, big);
+      value = parser.parse_document(content.data() + skip, content.size() - skip);
+    }
+    PROTECT(value);
+    SEXP out = PROTECT(Rf_allocVector(VECSXP, 2));
+    SET_VECTOR_ELT(out, 0, value);
+    SET_VECTOR_ELT(out, 1, Rf_ScalarLogical(bom));
+    UNPROTECT(2);
+    return out;
   });
 }
 
 extern "C" SEXP glazelite_read_ndjson(SEXP path, SEXP simplify_vector,
                                       SEXP simplify_data_frame, SEXP simplify_matrix,
                                       SEXP nested_data_frame) {
-  return glazelite::guarded([&]() -> SEXP {
+  return read_guarded([&]() -> SEXP {
     const bool sv = flag(simplify_vector, "simplifyVector");
     const bool sdf = flag(simplify_data_frame, "simplifyDataFrame");
     const bool sm = flag(simplify_matrix, "simplifyMatrix");
     const bool ndf = flag(nested_data_frame, "nestedDataFrame");
     bool compressed = false;
     std::string content = read_file_bytes(path, true, &compressed);
-    if (compressed) {
-      // R's file() connection decompresses such files; stream_in() reads the
-      // file through one when it gets this marker back.
-      SEXP marker = PROTECT(Rf_allocVector(VECSXP, 0));
-      SEXP cls = PROTECT(Rf_mkString("glazelite_compressed_file"));
-      Rf_setAttrib(marker, R_ClassSymbol, cls);
-      UNPROTECT(2);
-      return marker;
-    }
+    // R's file() connection decompresses such files; stream_in() reads the
+    // file through one when it gets this marker back.
+    if (compressed) return compressed_marker();
     direct_parser parser(sv, sdf, sm, ndf);
     return parser.parse_ndjson_buffer(content);
   });
@@ -3285,7 +3738,7 @@ extern "C" SEXP glazelite_ndjson_open(SEXP path, SEXP piece) {
 extern "C" SEXP glazelite_ndjson_page(SEXP ptr, SEXP pagesize, SEXP simplify_vector,
                                       SEXP simplify_data_frame, SEXP simplify_matrix,
                                       SEXP nested_data_frame) {
-  return glazelite::guarded([&]() -> SEXP {
+  return read_guarded([&]() -> SEXP {
     if (!is_pager(ptr)) throw std::runtime_error("not an NDJSON file reader");
     auto* pager = static_cast<ndjson_pager*>(R_ExternalPtrAddr(ptr));
     if (pager == nullptr) throw std::runtime_error("the NDJSON file is closed");

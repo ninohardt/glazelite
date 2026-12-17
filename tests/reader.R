@@ -264,7 +264,9 @@ stopifnot(
   fails(fromJSON("+1")),
   fails(fromJSON("1.")),
   fails(fromJSON("1e")),
-  fails(fromJSON("1e500")),
+  # Beyond the range of a double, as in jsonlite (0.1.2 rejected these).
+  identical(fromJSON("1e500"), Inf),
+  identical(fromJSON("[-1e500,1e-500]"), c(-Inf, 0)),
   fails(fromJSON('"\\uD800"')),
   fails(fromJSON('"a\nb"')),
   fails(fromJSON('[1,2,]')),

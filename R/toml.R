@@ -38,6 +38,10 @@
 #' @param txt TOML text: one string, or a character vector with one element
 #'   for each line. A file path is not read; use `readTOML()` for a file.
 #' @param path Path of a TOML file.
+#' @param nestedDataFrame In a data frame, whether a field that holds tables
+#'   becomes a data frame column, as in jsonlite, or, if `FALSE`, a list
+#'   column of named lists. Has no effect unless `simplifyDataFrame` is
+#'   `TRUE`. See the section Simplification of [fromJSON()].
 #' @inheritParams fromJSON
 #' @return A named list.
 #' @examples
@@ -189,8 +193,9 @@ toTOML <- function(x, auto_unbox = TRUE, digits = NA, layout = c("ordered", "sec
   layout <- match.arg(layout)
   # An empty vector and NULL would be written like an empty list.
   if (!is.list(x) || is.data.frame(x)) stop("the top level of a TOML document is a table: x must be a named list")
-  structure(.Call(glazelite_to_toml, x, .toml_options(auto_unbox, digits), layout == "sections"),
-            class = "glazelite_toml")
+  opts <- .toml_options(auto_unbox, digits)
+  text <- .writer_call(opts, .Call(glazelite_to_toml, x, opts, layout == "sections"))
+  structure(text, class = "glazelite_toml")
 }
 
 #' @rdname toTOML
@@ -226,6 +231,6 @@ print.glazelite_toml <- function(x, ...) {
                           always_decimal = TRUE, UTC = TRUE, rownames = NULL)
   opts$toml <- TRUE
   # The writer formats a date with a time itself, from seconds since 1970.
-  opts$time_format <- function(x) as.numeric(as.POSIXct(x))
+  opts$time_format <- .callback(function(x) as.numeric(as.POSIXct(x)), opts$conditions)
   opts
 }

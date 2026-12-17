@@ -36,7 +36,10 @@ is(json(dated, dataframe = "columns"),
    '{"id":[1,2],"day":["2026-01-02",null],"at":["2026-01-02 03:04:05",null]}')
 is(json(list(when = days[1], at = times[1]), auto_unbox = TRUE),
    '{"when":"2026-01-02","at":"2026-01-02 03:04:05"}')
-stopifnot(fails(json(structure(1, class = "unknown_class"))), fails(json(1i)), fails(json(as.raw(1))))
+stopifnot(fails(json(structure(1, class = "unknown_class"))), fails(json(new.env())))
+# Complex and raw vectors are written as jsonlite writes them (0.3.0 rejected them).
+is(json(1i), '["0+1i"]')
+is(json(as.raw(1)), '["AQ=="]')
 
 # unbox()
 is(json(unbox(1)), "1")
@@ -127,7 +130,9 @@ stopifnot(identical(read_json(path, simplifyVector = TRUE), matrix(1:4, 2)))
 # write_json() passes its options on
 write_json(list(d = days[1], x = pi), path, auto_unbox = TRUE, digits = 2, pretty = 4)
 is(readChar(path, file.info(path)$size), '{\n    "d": "2026-01-02",\n    "x": 3.14\n}\n')
-stopifnot(fails(write_json(1, path, no_such_option = TRUE)))
+# As in jsonlite, options it does not know are ignored (0.3.0 gave an error).
+write_json(1, path, no_such_option = TRUE)
+is(readChar(path, file.info(path)$size), "[1]")
 
 # stream_out() to a path and to connections gives the same lines
 big <- data.frame(id = 1:1203, label = sprintf("r%d", 1:1203),

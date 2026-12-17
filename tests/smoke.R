@@ -36,7 +36,7 @@ stream_in(path, handler = function(page) seen <<- seen + nrow(page), pagesize = 
 stopifnot(seen == 6L)
 
 old <- readChar(path, file.info(path)$size)
-stopifnot(inherits(try(write_json(1i, path), silent = TRUE), "try-error"))
+stopifnot(inherits(try(write_json(new.env(), path), silent = TRUE), "try-error"))
 stopifnot(identical(readChar(path, file.info(path)$size), old))
 unlink(path)
 

@@ -27,17 +27,16 @@ for each line. A file path is not read; use \code{readTOML()} for a file.}
 
 \item{simplifyVector}{Simplify arrays of scalar values to atomic vectors.}
 
-\item{simplifyDataFrame}{Simplify arrays of records to data frames. Has no
-effect unless \code{simplifyVector} is also \code{TRUE}.}
+\item{simplifyDataFrame}{Simplify arrays of records to data frames.}
 
 \item{simplifyMatrix}{Simplify regular arrays of arrays to matrices and
 higher-dimensional arrays. Has no effect unless \code{simplifyVector} is also
 \code{TRUE}.}
 
-\item{nestedDataFrame}{In a data frame, whether a field that holds objects
+\item{nestedDataFrame}{In a data frame, whether a field that holds tables
 becomes a data frame column, as in jsonlite, or, if \code{FALSE}, a list
-column of named lists. Has no effect unless \code{simplifyDataFrame} is in
-effect. jsonlite has no such argument.}
+column of named lists. Has no effect unless \code{simplifyDataFrame} is
+\code{TRUE}. See the section Simplification of \code{\link[=fromJSON]{fromJSON()}}.}
 
 \item{path}{Path of a TOML file.}
 }

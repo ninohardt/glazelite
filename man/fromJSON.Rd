@@ -2,6 +2,7 @@
 % Please edit documentation in R/json.R
 \name{fromJSON}
 \alias{fromJSON}
+\alias{parse_json}
 \title{Parse JSON text with Glaze}
 \usage{
 fromJSON(
@@ -9,26 +10,47 @@ fromJSON(
   simplifyVector = TRUE,
   simplifyDataFrame = simplifyVector,
   simplifyMatrix = simplifyVector,
-  nestedDataFrame = TRUE
+  flatten = FALSE,
+  ...
 )
+
+parse_json(json, simplifyVector = FALSE, ...)
 }
 \arguments{
-\item{txt}{A length-one JSON string. If it names an existing file, that
-file is read with \code{\link[=read_json]{read_json()}}.}
+\item{txt}{A JSON string, a character vector of lines, a connection, a URL
+or a file path; see the section Input.}
 
 \item{simplifyVector}{Simplify arrays of scalar values to atomic vectors.}
 
-\item{simplifyDataFrame}{Simplify arrays of records to data frames. Has no
-effect unless \code{simplifyVector} is also \code{TRUE}.}
+\item{simplifyDataFrame}{Simplify arrays of records to data frames.}
 
 \item{simplifyMatrix}{Simplify regular arrays of arrays to matrices and
 higher-dimensional arrays. Has no effect unless \code{simplifyVector} is also
 \code{TRUE}.}
 
-\item{nestedDataFrame}{In a data frame, whether a field that holds objects
-becomes a data frame column, as in jsonlite, or, if \code{FALSE}, a list
-column of named lists. Has no effect unless \code{simplifyDataFrame} is in
-effect. jsonlite has no such argument.}
+\item{flatten}{Whether data frame columns of data frames are flattened, as
+by \code{\link[=flatten]{flatten()}}. Has no effect unless \code{simplifyDataFrame} is \code{TRUE}.}
+
+\item{...}{Further arguments, by name:
+\itemize{
+\item \code{bigint_as_char}: \code{TRUE} to read large integers as strings; see the
+section Large integers. The default is \code{FALSE}.
+\item \code{nestedDataFrame}: in a data frame, whether a field that holds objects
+becomes a data frame column, as in jsonlite (\code{TRUE}, the default), or,
+if \code{FALSE}, a list column of named lists. Has no effect unless
+\code{simplifyDataFrame} is in effect. jsonlite has no such argument.
+\item \code{simplifyDate}, \code{homoList} and \code{simplifySubMatrix}, arguments of
+jsonlite's internal simplification, are accepted and ignored, and
+\code{columnmajor = TRUE} is an error. \code{unicode} and \code{validate}, which
+jsonlite no longer uses, give a message.
+}
+
+As in jsonlite, any other argument is an error when some simplification
+is on, and is ignored when all simplification is off. For
+\code{simplifyDataFrame} and \code{simplifyMatrix}, the default of
+\code{parse_json()} and \code{\link[=read_json]{read_json()}} is \code{simplifyVector}.}
+
+\item{json}{A JSON string, a character vector of lines, or a connection.}
 }
 \value{
 An R object: a named list for a JSON object; a list, atomic vector,
@@ -38,8 +60,33 @@ JSON scalar; and \code{NULL} for JSON \code{null}.
 \description{
 JSON objects become named lists, arrays become lists or, when simplified,
 atomic vectors, matrices and data frames. JSON \code{null} becomes \code{NULL}, or
-\code{NA} inside a simplified vector, matrix or data frame.
+\code{NA} inside a simplified vector, matrix or data frame. \code{fromJSON()} takes
+JSON text, a file, a URL or a connection, and simplifies by default;
+\code{parse_json()} takes JSON text or a connection, and does not simplify by
+default. The arguments are those of jsonlite.
 }
+\section{Input}{
+
+As in jsonlite, \code{txt} may be
+\itemize{
+\item a JSON string;
+\item a character vector, such as lines read from a file or the output of a
+command: its elements are joined with line breaks;
+\item a connection, which is read to its end (and opened and closed again if
+it is not open); the bytes are taken to be UTF-8;
+\item a URL starting with \verb{http://} or \verb{https://}, which is read with
+\code{\link[base:connections]{base::url()}};
+\item a file path, which is read as by \code{\link[=read_json]{read_json()}}.
+}
+
+A single string is taken as a URL or a file path only if it is shorter
+than 2084 bytes and is not valid JSON, so that \code{fromJSON("1")} gives \code{1L}
+even where a file named \code{1} exists. Text, a file or a connection that
+starts with a UTF-8 byte-order mark gives a warning and is read without
+it, as in jsonlite; a compressed file is decompressed. \code{parse_json()} reads no URL or file;
+give it a connection, such as \code{file(path)}.
+}
+
 \section{Simplification}{
 
 With \code{simplifyVector = TRUE}, an array whose elements are all strings, all
@@ -53,7 +100,8 @@ mix these types, contain objects, or contain only \code{null} stay lists.
 With \code{simplifyMatrix = TRUE}, arrays of equally long arrays of scalars of
 one type become a matrix, with one row per inner array. Deeper regular
 nestings become arrays of three or more dimensions. This reverses what
-\code{\link[=toJSON]{toJSON()}} writes for a matrix or an array.
+\code{\link[=toJSON]{toJSON()}} writes for a matrix or an array. Has no effect unless
+\code{simplifyVector} is also \code{TRUE}.
 
 With \code{simplifyDataFrame = TRUE}, an array of objects becomes a data frame
 with one row per object, as in jsonlite. A field that holds scalars of one
@@ -65,7 +113,8 @@ list column. List columns have \code{NULL} for \code{null} and for missing field
 if all their other values are atomic vectors, or all are data frames, an
 empty array is an empty vector or data frame of that kind. Arrays of
 objects in which a field holds scalars of different types stay lists of
-records.
+records. As in jsonlite, the values in a data frame are simplified as if
+\code{simplifyVector} were \code{TRUE}, also where it is \code{FALSE}.
 
 A data frame column has one column for every key that occurs in the
 field's objects. That suits objects with the same few keys in every
@@ -73,7 +122,30 @@ record. Where the keys are data, such as an object that maps identifiers
 to values, there is a column for every identifier, mostly filled with
 \code{NA}, and the result can be many times larger than the JSON text. Use
 \code{nestedDataFrame = FALSE} for such input: a field that holds objects is
-then a list column with one named list per record.
+then a list column with one named list per record. With \code{flatten = TRUE},
+data frame columns are replaced by their columns, as \code{\link[=flatten]{flatten()}} does.
+
+As in jsonlite, a field named \verb{_row} that holds strings, numbers or
+booleans gives the row names of the data frame instead of a column. This
+is how \code{\link[=toJSON]{toJSON()}} writes row names, so a data frame with row names comes
+back with them. Numbers are truncated to integers, a missing name
+becomes \code{"NA_1"}, \code{"NA_2"}, and so on, and duplicated names give a
+warning and are made unique with \code{\link[=make.unique]{make.unique()}} (strings) or replaced by
+the row numbers.
+}
+
+\section{Large integers}{
+
+Integers beyond R's integer range are read as doubles, which hold them
+exactly only up to 2^53. With \code{bigint_as_char = TRUE}, an integer that is
+written without a fraction or an exponent, whose magnitude is greater
+than 2^53 and fits a signed 64-bit integer, is read as a string with its
+digits, as in jsonlite. Where such a string is part of a vector, a matrix
+or a data frame column of numbers, that vector or column becomes a
+character vector, as in jsonlite: whole numbers in R's integer range are
+written as integers, other numbers as \code{\link[=as.character]{as.character()}} writes doubles.
+Numbers beyond the range of a double, such as \code{1e400} or \code{1e-400}, are
+read as \code{Inf}, \code{-Inf} or 0, as in jsonlite.
 }
 
 \examples{
@@ -86,13 +158,29 @@ str(fromJSON('[{"id": 1, "tags": ["a", "b"], "at": {"x": 0.5, "y": 2}},
               {"id": 2, "tags": [], "at": {"x": 1.5}}]'))
 fromJSON('[{"id": 1}, {"id": 2}]', simplifyDataFrame = FALSE)
 
+# Lines of text are joined
+fromJSON(c("[1,", "2]"))
+
+# Nested data frames, as they are or flattened
+points <- '[{"id": 1, "at": {"x": 0.5, "y": 2}}, {"id": 2, "at": {"x": 1.5}}]'
+str(fromJSON(points))
+fromJSON(points, flatten = TRUE)
+
 # Objects whose keys are data: one column per key, or one list per record
 by_name <- '[{"id": 1, "score": {"ann": 3}}, {"id": 2, "score": {"bob": 5}}]'
 fromJSON(by_name)$score
 fromJSON(by_name, nestedDataFrame = FALSE)$score
+
+# Integers beyond 2^53
+fromJSON('[1, 9007199254740993]')
+fromJSON('[1, 9007199254740993]', bigint_as_char = TRUE)
+
+# parse_json() does not simplify unless asked to
+parse_json('{"id": 1, "tags": ["a", "b"]}')
+parse_json('{"id": 1, "tags": ["a", "b"]}', simplifyVector = TRUE)
 \dontshow{\}) # examplesIf}
 }
 \seealso{
 \code{\link[=toJSON]{toJSON()}} for the reverse conversion, \code{\link[=read_json]{read_json()}} to parse a
-file.
+file, \code{\link[=flatten]{flatten()}} and \code{\link[=rbind_pages]{rbind_pages()}} for the data frames.
 }
