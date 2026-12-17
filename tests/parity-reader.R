@@ -252,8 +252,14 @@ same(fromJSON("[9007199254740992, -9007199254740992, 9223372036854775808, 1.5e30
      # exactly also where long double is double (arm64 macOS).
      c(9007199254740992, -9007199254740992, 0x1p+63, 0x1.1eb2d66005835p+997, 0x1.56a95319d63e1p+63),
      "numbers that stay doubles")
+# -2^63 is not read as text (as in jsonlite) but as a double, which R's
+# as.character() then writes: "-9223372036854775808" on most platforms, and
+# other digits behind the 17th where R formats less exactly (Windows on
+# arm64 gives "-9223372036854776028").
 same(fromJSON("[9223372036854775807, -9223372036854775807, -9223372036854775808]", bigint_as_char = TRUE),
-     c("9223372036854775807", "-9223372036854775807", "-9223372036854775808"), "the limits of 64-bit integers")
+     c("9223372036854775807", "-9223372036854775807", as.character(-2^63)), "the limits of 64-bit integers")
+same(fromJSON("[9223372036854775807, -9223372036854775808]", bigint_as_char = TRUE, simplifyVector = FALSE)[[2]], -2^63,
+     "-2^63 is a double")
 same(fromJSON(sprintf("[[1, 2], [3, %s]]", big), bigint_as_char = TRUE), matrix(c("1", "2", "3", big), 2, byrow = TRUE),
      "a matrix with a large integer")
 same(fromJSON(sprintf("[[[1, 2], [3, 4]], [[5, 6], [7, %s]]]", big), bigint_as_char = TRUE)[2, 2, 2], big,
