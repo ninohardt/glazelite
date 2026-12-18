@@ -8,8 +8,10 @@
 # This job builds the package in r-universe's image, twice: with rwasm as it
 # is, and with the two lines for C++23 added to its 'webr-vars.mk'. It writes
 # the compile command, the result and the first errors to the job summary
-# and uploads the build log, and the binary package if there is one. It
-# passes whether or not the build works.
+# and uploads the build log, and the binary package if there is one. A
+# package that was built is then loaded in webR under node, where the files
+# of tests/ are run. The job passes whether or not the build and the tests
+# work.
 on:
   workflow_dispatch:
 
@@ -93,6 +95,83 @@ jobs:
             echo "Last lines:"
             echo '```'
             tail -25 out/build.log | cut -c1-400
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      # The image holds the webR it builds for (/opt/webr/dist). If the
+      # package was built, it is loaded there under node and every file of
+      # tests/ is run; jsonlite is not installed in webR, so the comparisons
+      # with it are skipped. Should that webR not start under node, the
+      # released one from npm is tried, which may be built for another R.
+      - name: Load the package and run the tests in webR
+        if: always()
+        shell: bash
+        run: |
+          if [ ! -d lib/glazelite ]; then
+            echo "No binary package, nothing to load." | tee -a "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          cat > webr-tests.R <<'EOF'
+          .libPaths(c("/work/lib", .libPaths()))
+          out <- character()
+          say <- function(...) out <<- c(out, paste0(...))
+          say(R.version.string, ", ", R.version$platform, ", pointer size ", .Machine$sizeof.pointer,
+              ", long double digits ", .Machine$longdouble.digits)
+          loaded <- tryCatch({ library(glazelite); TRUE },
+                             error = function(e) { say("library(glazelite) failed: ", conditionMessage(e)); FALSE })
+          if (loaded) {
+            say("glazelite_available(): ", glazelite_available())
+            x <- list(a = 1:3, b = c(1.5, NA, 2.5), s = "caf\u00e9", d = data.frame(i = 1:2, t = c("x", "y")))
+            json <- tryCatch(as.character(toJSON(x)), error = function(e) paste("toJSON failed:", conditionMessage(e)))
+            say(json)
+            say("fromJSON(toJSON(x)): ", tryCatch(paste(deparse(fromJSON(json)), collapse = " "),
+                                                  error = function(e) paste("failed:", conditionMessage(e))))
+            say("digits = I(1) of 2.5 and 5e-324: ",
+                tryCatch(as.character(toJSON(c(2.5, .Machine$double.xmin * .Machine$double.eps), digits = I(1))),
+                         error = function(e) paste("failed:", conditionMessage(e))))
+            setwd("/work/tests")
+            for (f in list.files(pattern = "[.]R$")) {
+              started <- Sys.time()
+              result <- tryCatch({ sys.source(f, envir = new.env(parent = globalenv())); "ok" },
+                                 error = function(e) paste("ERROR:", conditionMessage(e)))
+              say(sprintf("%-18s %5.1f s  %s", f, as.numeric(difftime(Sys.time(), started, units = "secs")),
+                          substr(result, 1L, 3000L)))
+            }
+          }
+          paste(out, collapse = "\n")
+          EOF
+          cat > webr-tests.mjs <<'EOF'
+          import { readFileSync } from 'node:fs';
+          const [from, baseUrl, work] = process.argv.slice(2);
+          const { WebR } = await import(from);
+          const webR = new WebR(baseUrl ? { baseUrl, interactive: false } : { interactive: false });
+          const timer = setTimeout(() => { console.log('timed out after 25 minutes'); process.exit(3); }, 25 * 60 * 1000);
+          await webR.init();
+          await webR.FS.mkdir('/work');
+          await webR.FS.mount('NODEFS', { root: work }, '/work');
+          const text = await webR.evalRString(readFileSync(work + '/webr-tests.R', 'utf8'));
+          console.log(text);
+          clearTimeout(timer);
+          webR.close();
+          process.exit(0);
+          EOF
+          node --version
+          status=0
+          node webr-tests.mjs /opt/webr/dist/webr.mjs /opt/webr/dist/ "$PWD" > out/webr-tests.log 2>&1 || status=$?
+          which="the image's webR (/opt/webr/dist)"
+          if [ "$status" -ne 0 ]; then
+            cp out/webr-tests.log out/webr-tests-image.log
+            echo "The image's webR did not run under node (exit status $status):"; tail -30 out/webr-tests.log
+            mkdir -p /tmp/npm && (cd /tmp/npm && npm install --no-audit --no-fund webr > npm.log 2>&1; tail -3 npm.log) || true
+            status=0
+            node webr-tests.mjs /tmp/npm/node_modules/webr/dist/webr.mjs "" "$PWD" > out/webr-tests.log 2>&1 || status=$?
+            which="webR from npm ($(node -p "require('/tmp/npm/node_modules/webr/package.json').version" 2>/dev/null))"
+          fi
+          cat out/webr-tests.log
+          {
+            echo "## Tests in $which, exit status $status"
+            echo '```'
+            cut -c1-3200 out/webr-tests.log | head -80
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
 
