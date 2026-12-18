@@ -1,0 +1,104 @@
+# Runs only when started by hand (Actions > wasm.yaml > Run workflow).
+#
+# r-universe's WebAssembly build of this package fails: 'rwasm', which builds
+# R packages for webR, names emscripten's compiler for C++98 to C++20 in its
+# 'webr-vars.mk' but not for C++23, so a package with CXX_STD = CXX23 is
+# compiled by the g++ of the build machine with emscripten's options.
+#
+# This job builds the package in r-universe's image, twice: with rwasm as it
+# is, and with the two lines for C++23 added to its 'webr-vars.mk'. It writes
+# the compile command, the result and the first errors to the job summary
+# and uploads the build log, and the binary package if there is one. It
+# passes whether or not the build works.
+on:
+  workflow_dispatch:
+
+name: wasm.yaml
+
+permissions: read-all
+
+jobs:
+  wasm:
+    runs-on: ubuntu-latest
+    container: ghcr.io/r-universe-org/build-wasm
+    name: rwasm (${{ matrix.cxx23 }})
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        cxx23: [as-is, added]
+
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Versions and rwasm's compiler settings
+        shell: bash
+        run: |
+          R --version | head -1
+          emcc --version | head -1
+          Rscript -e 'for (p in c("rwasm", "webr")) cat(p, format(packageVersion(p)), "\n")' || true
+          vars=$(Rscript -e 'cat(system.file("webr-vars.mk", package = "rwasm"))')
+          echo "webr-vars.mk: $vars"
+          grep -n "^CXX" "$vars"
+          ls /opt/webr || true
+          ls /opt/webr/dist 2>/dev/null | head -40 || true
+
+      - name: Add C++23 to rwasm's settings
+        if: matrix.cxx23 == 'added'
+        shell: bash
+        run: |
+          vars=$(Rscript -e 'cat(system.file("webr-vars.mk", package = "rwasm"))')
+          printf '\n%s\n%s\n' 'CXX23 = em++' 'CXX23FLAGS = -std=gnu++23 $(WASM_CXXFLAGS)' >> "$vars"
+          grep -n "^CXX" "$vars"
+
+      - name: Build the source package
+        shell: bash
+        run: |
+          # The log is kept out of the directory that is being built.
+          R CMD build --no-build-vignettes --no-manual . 2>&1 | tee /tmp/source-build.log
+          mkdir -p out
+          cp /tmp/source-build.log out/
+          ls -l glazelite_*.tar.gz
+
+      - name: Build for WebAssembly
+        shell: bash
+        run: |
+          src=$(ls glazelite_*.tar.gz)
+          status=0
+          R -e "rwasm::build('./$src')" > out/build.log 2>&1 || status=$?
+          cat out/build.log
+          bin=${src/.tar.gz/.tgz}
+          if [ "$status" -eq 0 ] && [ -f "$bin" ]; then
+            result="built"
+            cp "$bin" out/
+            mkdir -p lib && tar -xzf "$bin" -C lib
+            ls -l lib/glazelite/libs || true
+            file lib/glazelite/libs/* || true
+          else
+            result="failed"
+          fi
+          {
+            echo "## rwasm::build() with C++23 settings: ${{ matrix.cxx23 }}"
+            echo
+            echo "Result: **$result** (exit status $status)"
+            echo
+            echo "First compile command:"
+            echo '```'
+            grep -m1 -E -- "-c glaze_reader\.cpp" out/build.log | cut -c1-600 || echo "(none)"
+            echo '```'
+            echo "Errors and warnings (first 40):"
+            echo '```'
+            grep -n -E "error|Error|ERROR|warning:" out/build.log | head -40 | cut -c1-400 || true
+            echo '```'
+            echo "Last lines:"
+            echo '```'
+            tail -25 out/build.log | cut -c1-400
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: wasm-${{ matrix.cxx23 }}
+          path: out
+          retention-days: 14
